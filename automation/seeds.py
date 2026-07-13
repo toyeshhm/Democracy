@@ -182,7 +182,7 @@ WORKFLOWS = [
                     "instructions": (
                         "You are logging a store restock request after a shopper "
                         "handled merchandise. On this form, set Customer name to "
-                        "'Snowglobe Restock Bot', and in the 'Comments' box type "
+                        "'Democracy Restock Bot', and in the 'Comments' box type "
                         "exactly: 'RESTOCK CHECK — {{event.payload.detail}} in "
                         "{{event.location}} (confidence {{event.confidence}})'. "
                         "Then click Submit order. Report back the JSON the server "

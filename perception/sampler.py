@@ -182,7 +182,7 @@ if let best { print(best.id) }
         self._app_name = app_name
         self._crop = crop
         self._window_id = self._find_window_id()
-        tmp = tempfile.NamedTemporaryFile(prefix="snowglobe-window-", suffix=".png", delete=False)
+        tmp = tempfile.NamedTemporaryFile(prefix="democracy-window-", suffix=".png", delete=False)
         self._path = tmp.name
         tmp.close()
         self._opened = self._window_id is not None

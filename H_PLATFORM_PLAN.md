@@ -19,7 +19,7 @@ Webhook     = signed callback when a session's status changes
 ```
 
 Everything has full CRUD via **both the console UI and the REST API**, so our
-camera→event pipeline can drive all of it programmatically. Our Snowglobe
+camera→event pipeline can drive all of it programmatically. Our Democracy
 `h_agent` step already creates **Sessions** (via `run_agent` on the MCP/agent
 API). The rest of these features make those sessions smarter and authenticated.
 

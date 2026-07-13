@@ -47,7 +47,7 @@ def execute(config: dict, event: dict) -> dict:
         init = _rpc(client, server_url, "initialize", {
             "protocolVersion": PROTOCOL_VERSION,
             "capabilities": {},
-            "clientInfo": {"name": "snowglobe-automation", "version": "0.1"},
+            "clientInfo": {"name": "democracy-automation", "version": "0.1"},
         })
         session_id = init["headers"].get("mcp-session-id")
         if session_id:

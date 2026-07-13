@@ -5,8 +5,8 @@
 # it) gets real bounding boxes without anything running on the user's device.
 #
 # Build from the REPO ROOT (it needs both perception/ and shared/):
-#     docker build -f perception/Dockerfile -t snowglobe-perception .
-#     docker run -p 8008:8008 --env-file perception/.env snowglobe-perception
+#     docker build -f perception/Dockerfile -t democracy-perception .
+#     docker run -p 8008:8008 --env-file perception/.env democracy-perception
 #
 # Most PaaS hosts (Render/Railway/Fly) inject $PORT; we honor it (default 8008).
 

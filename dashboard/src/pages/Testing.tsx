@@ -19,7 +19,7 @@ export { LiveCameraStream } from '../components/LiveCameraStream'
 
 const PERCEPTION_URL =
   (import.meta.env.VITE_PERCEPTION_URL as string | undefined) ?? 'http://localhost:8008'
-const TESTING_SESSION_KEY = 'snowglobe.testing.session.v1'
+const TESTING_SESSION_KEY = 'democracy.testing.session.v1'
 // Client-side cap on a single /detect call. The perception service's own VLM
 // timeout is 60s (see perception/config.py VLM_TIMEOUT) — when the upstream
 // model API stalls (it does; this happens in practice), waiting that long

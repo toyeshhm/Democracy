@@ -1,6 +1,6 @@
 {
   "$schema": "http://json-schema.org/draft-07/schema#",
-  "title": "Snowglobe Workflow",
+  "title": "Democracy Workflow",
   "description": "The contract between the dashboard workflow builder and the automation engine. {{event.*}} placeholders in step config strings are resolved against the triggering event; {{steps.<id>.<field>}} resolves against earlier steps' output in the same run (e.g. {{steps.s1.answer}} = the agent's report from step s1).",
   "type": "object",
   "required": [

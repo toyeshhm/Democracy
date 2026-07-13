@@ -67,7 +67,7 @@ export function AppSidebar({ view, onChange, counts }: Props) {
       <SidebarHeader>
         <div className="flex items-center gap-2.5 px-2 py-2">
           <div className="leading-tight">
-            <div className="font-display text-base font-medium tracking-tight">Snowglobe</div>
+            <div className="font-display text-base font-medium tracking-tight">Democracy</div>
             <div className="text-xs text-muted-foreground">Console</div>
           </div>
         </div>

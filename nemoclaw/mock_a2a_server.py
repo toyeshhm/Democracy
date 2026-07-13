@@ -1,5 +1,5 @@
 """Mock of HoloDesktop's `holo serve` A2A endpoint — lets us verify the whole
-Snowglobe → NemoClaw plumbing on any laptop, no GPU needed.
+Democracy → NemoClaw plumbing on any laptop, no GPU needed.
 
 Run (uses the automation venv):
   ../automation/.venv/bin/uvicorn mock_a2a_server:app --port 8123

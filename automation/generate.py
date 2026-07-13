@@ -1,7 +1,7 @@
 """Natural-language → workflow generator.
 
 Turns a plain-English description ("when there's a spill, log time and location
-to my google doc") into a valid Snowglobe workflow (see shared/workflow_schema).
+to my google doc") into a valid Democracy workflow (see shared/workflow_schema).
 
 Uses an OpenAI-compatible LLM (NVIDIA NIM / Nemotron by default, same key as
 perception). Falls back to a keyword heuristic if no LLM key or the call fails,
@@ -23,7 +23,7 @@ LLM_BASE_URL = (
 LLM_MODEL = os.environ.get("LLM_MODEL") or os.environ.get("VLM_MODEL") or "nvidia/nemotron-nano-12b-v2-vl"
 LLM_API_KEY = os.environ.get("NVIDIA_API_KEY") or os.environ.get("LLM_API_KEY")
 
-_SYSTEM = """You convert a plain-English request into ONE Snowglobe automation \
+_SYSTEM = """You convert a plain-English request into ONE Democracy automation \
 workflow, returned as a single JSON object and NOTHING else (no prose, no \
 markdown fences).
 

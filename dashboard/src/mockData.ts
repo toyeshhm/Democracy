@@ -44,7 +44,7 @@ export const integrationCatalog: Integration[] = [
     description:
       'Runner H / Surfer H computer-use agent. Navigates UIs and fills forms.',
     authType: 'apikey',
-    accountLabel: 'team@snowglobe.dev',
+    accountLabel: 'team@democracy.dev',
   },
   {
     id: 'gdrive',
@@ -53,7 +53,7 @@ export const integrationCatalog: Integration[] = [
     status: 'connected',
     description: 'File snapshots and reports to Drive (via Composio).',
     authType: 'oauth',
-    accountLabel: 'ops@snowglobe.dev',
+    accountLabel: 'ops@democracy.dev',
   },
   {
     id: 'gsheets',

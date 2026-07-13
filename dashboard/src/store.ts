@@ -32,8 +32,8 @@ import {
   seedWorkflows,
 } from './mockData'
 
-const KEY = 'snowglobe.state.v1'
-const TESTING_SESSION_KEY = 'snowglobe.testing.session.v1'
+const KEY = 'democracy.state.v1'
+const TESTING_SESSION_KEY = 'democracy.testing.session.v1'
 
 interface PersistedState {
   cameras: Camera[]

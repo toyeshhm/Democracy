@@ -1,11 +1,11 @@
-# Snowglobe
+# Democracy
 
 > Any security camera, turned into an agent that sees an incident and does the
 > follow-up work on its own.
 
 DEMO LINK: https://drive.google.com/drive/u/0/folders/1jKG0L264MWp1P_zmIUpUiG5AorFQLx66
 
-Snowglobe watches a space through an ordinary security camera, understands what
+Democracy watches a space through an ordinary security camera, understands what
 is happening, and reacts by driving real software: filling out web forms,
 updating spreadsheets, and posting to Slack.
 
@@ -38,12 +38,12 @@ agent is good at.
 
 ## What it does
 
-Snowglobe closes the gap. It watches a space, names what it sees, and runs the
+Democracy closes the gap. It watches a space, names what it sees, and runs the
 response as an ordered set of steps.
 
-A spill spreads near the loading bay. Snowglobe sees it, files a facilities
+A spill spreads near the loading bay. Democracy sees it, files a facilities
 incident in the web portal, logs it to a Google Sheet, and pings the manager in
-Slack. An item comes off a shelf and stock runs low. Snowglobe counts it,
+Slack. An item comes off a shelf and stock runs low. Democracy counts it,
 adjusts inventory, and drafts a reorder. Both ship as built-in automations, so
 the system does useful work the moment it starts.
 
@@ -161,7 +161,7 @@ optional LAN camera gateway with
 
 ## Configuration
 
-Snowglobe runs without any credentials so you can try it right away; each
+Democracy runs without any credentials so you can try it right away; each
 integration falls back to a stub until you add its key. To connect the live
 services, copy each `.env.example` and fill in the keys you have:
 

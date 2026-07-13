@@ -259,7 +259,7 @@ def _run_agent_mcp(config: dict) -> dict:
         init = mcp_step._rpc(client, HAI_MCP_URL, "initialize", {
             "protocolVersion": "2025-03-26",
             "capabilities": {},
-            "clientInfo": {"name": "snowglobe-automation", "version": "0.1"},
+            "clientInfo": {"name": "democracy-automation", "version": "0.1"},
         })
         session_hdr = init["headers"].get("mcp-session-id")
         if session_hdr:

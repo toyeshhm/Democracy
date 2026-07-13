@@ -32,7 +32,7 @@ const TITLES: Record<View, { title: string; sub: string }> = {
   testing: { title: 'Testing', sub: 'Upload an image and run detection through the perception model' },
 }
 
-const VIEW_KEY = 'snowglobe.view'
+const VIEW_KEY = 'democracy.view'
 
 function readInitialView(): View {
   try {

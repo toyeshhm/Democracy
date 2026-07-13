@@ -1,4 +1,4 @@
-# Snowglobe edge agent — camera gateway.
+# Democracy edge agent — camera gateway.
 #
 # go2rtc runs inside the shop LAN and normalizes every camera (Hikvision,
 # Dahua, Amcrest, Reolink, ONVIF, Wyze, Nest, ...) to rtsp://<host>:8554/<name>.
@@ -17,7 +17,7 @@
 services:
   go2rtc:
     image: alexxit/go2rtc:latest
-    container_name: snowglobe-go2rtc
+    container_name: democracy-go2rtc
     network_mode: host
     restart: unless-stopped
     volumes:

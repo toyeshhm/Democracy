@@ -1,6 +1,6 @@
 # Camera Integration Plan
 
-How Snowglobe connects to the cameras real small businesses actually have.
+How Democracy connects to the cameras real small businesses actually have.
 
 ## TL;DR
 

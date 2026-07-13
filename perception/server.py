@@ -40,7 +40,7 @@ from .config import Config
 from .sampler import Frame, sample_frames
 from shared.event_normalization import is_supported_finding
 
-app = FastAPI(title="snowglobe perception detect API")
+app = FastAPI(title="democracy perception detect API")
 app.add_middleware(
     CORSMiddleware,
     allow_origins=["*"],

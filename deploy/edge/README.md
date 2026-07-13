@@ -1,4 +1,4 @@
-# Snowglobe edge agent
+# Democracy edge agent
 
 The piece that runs **inside the shop**: a camera gateway (go2rtc) plus the
 perception sampler. Video stays on the LAN; only event JSON is POSTed to the

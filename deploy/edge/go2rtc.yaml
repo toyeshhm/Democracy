@@ -1,4 +1,4 @@
-# go2rtc — camera gateway for the Snowglobe edge agent.
+# go2rtc — camera gateway for the Democracy edge agent.
 #
 # Every source below is normalized to rtsp://<host>:8554/<name>, which the
 # perception sampler consumes. Cameras can also be added at runtime by the

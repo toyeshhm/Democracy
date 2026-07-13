@@ -70,7 +70,7 @@ Gotchas from H's README:
 - If a call is denied, `openshell term` names the binary that needs adding to
   the policy (theirs: `/opt/hermes/.venv/bin/python3`).
 
-## Snowglobe pipeline integration (built and verified live)
+## Democracy pipeline integration (built and verified live)
 
 `H_AGENT_MODE=agent_mcp` (steps/h_agent.py) drives H agents through this
 exact MCP surface: `run_agent` → `wait_for_session` long-poll →
@@ -85,7 +85,7 @@ Per-step config extras: `"agent"` (any of the 5 from list_agents),
 Tool schemas (verified): `run_agent{task, agent, max_steps, max_time_s}`,
 `wait_for_session{session_id, wait}`, `share_session{session_id}`.
 
-So the challenge demo is: **camera event → Snowglobe workflow → run_agent →
+So the challenge demo is: **camera event → Democracy workflow → run_agent →
 H agent**, and the same `run_agent` invoked from inside the NemoClaw sandbox
 for the judged artifact. `send_message` enables mid-run follow-ups.
 
