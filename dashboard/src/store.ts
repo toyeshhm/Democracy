@@ -136,7 +136,7 @@ export function observationDisplayLabel(event: AppEvent): string | null {
   return title
 }
 
-function load(): PersistedState {
+export function loadPersistedState(): PersistedState {
   try {
     const raw = localStorage.getItem(KEY)
     if (raw) {
@@ -144,15 +144,16 @@ function load(): PersistedState {
       const hydrated = { ...blank(), ...parsed } as PersistedState
       const testingRuns = normalizeTestingRuns(hydrated.testingRuns)
       const testingRun = normalizeTestingRun(hydrated.testingRun)
-      const events = hydrated.events
       return {
         ...hydrated,
         integrations: integrationCatalog,
         workflows: hydrated.workflows,
         testingRuns,
         testingRun,
-        events,
-        cameras: rebuildEventsToday(hydrated.cameras, events),
+        // The live event feed is backend-authoritative. Never resurrect event
+        // rows from browser storage while the API is loading or offline.
+        events: [],
+        cameras: rebuildEventsToday(hydrated.cameras, []),
       }
     }
   } catch {
@@ -304,7 +305,7 @@ function backendToCamera(st: CameraState, source: CameraSource, url?: string): C
 }
 
 export function useStore() {
-  const initialState = load()
+  const initialState = loadPersistedState()
   const [state, setState] = useState<PersistedState>(initialState)
   const [live, setLive] = useState(false)
   // null = unknown, true/false = last known backend reachability.
@@ -329,6 +330,9 @@ export function useStore() {
         KEY,
         JSON.stringify({
           ...state,
+          // Events are durable in automation/data.db and are reloaded from
+          // GET /events. Persisting a browser copy creates stale/seed-like rows.
+          events: [],
           testingRuns,
           testingRun,
         }),
@@ -444,6 +448,14 @@ export function useStore() {
         events: nextEvents,
       }
     })
+  }, [])
+
+  const replaceEvents = useCallback((events: AppEvent[]) => {
+    setState((s) => ({
+      ...s,
+      events,
+      cameras: rebuildEventsToday(s.cameras, events),
+    }))
   }, [])
 
   const ingestEvents = useCallback((incoming: AppEvent[]) => {
@@ -643,11 +655,7 @@ export function useStore() {
       .listEvents(100)
       .then((events) => {
         if (cancelled) return
-        setState((s) => ({
-          ...s,
-          events,
-          cameras: rebuildEventsToday(s.cameras, events),
-        }))
+        replaceEvents(events)
       })
       .catch(() => markBackend(false))
     api
@@ -660,11 +668,11 @@ export function useStore() {
     return () => {
       cancelled = true
     }
-  }, [markBackend, hydrateRuns])
+  }, [markBackend, hydrateRuns, replaceEvents])
 
-  // Live loop: poll real backend state. Never synthesize replacement events.
+  // Keep the event feed reconciled to real backend state even when camera
+  // analysis is paused. The Live toggle controls capture, not data freshness.
   useEffect(() => {
-    if (!live) return
     let stopped = false
 
     async function tick() {
@@ -674,12 +682,14 @@ export function useStore() {
       }
       try {
         const [events, latestRuns] = await Promise.all([
-          api.listEvents(10),
+          api.listEvents(100),
           api.listRuns(30),
         ])
         if (stopped) return
         markBackend(true)
-        mergeEvents(events)
+        // Reconcile to the complete server snapshot so removed/test records
+        // cannot linger in the browser indefinitely.
+        replaceEvents(events)
         hydrateRuns(latestRuns)
       } catch {
         markBackend(false)
@@ -694,7 +704,7 @@ export function useStore() {
       stopped = true
       clearInterval(t)
     }
-    }, [live, mergeEvents, markBackend, hydrateRuns])
+    }, [replaceEvents, markBackend, hydrateRuns])
 
   // Camera state comes from the perception service, which is independent of the
   // automation backend and the global `live` toggle — the Cameras page is always
@@ -917,7 +927,7 @@ export function useStore() {
   const clearLocalState = useCallback(() => {
     localStorage.removeItem(KEY)
     localStorage.removeItem(TESTING_SESSION_KEY)
-    setState(load())
+    setState(loadPersistedState())
     setRuns([])
     setObservations([])
     setTestingRuns([])

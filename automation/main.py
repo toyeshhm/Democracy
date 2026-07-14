@@ -174,8 +174,9 @@ async def delete_workflow(wf_id: str):
 
 @app.post("/workflows/{wf_id}/test", status_code=202)
 async def test_workflow(wf_id: str, body: dict = Body(default={})):
-    """Fire a synthetic matching event at one workflow — ignores enabled
-    flag and cooldown. For demos and for the builder's 'Test' button.
+    """Run one workflow with an isolated synthetic input — ignores enabled
+    flag and cooldown. The test input is attached to its run, but is never
+    inserted into the production event feed.
 
     Optional JSON body lets the tester supply inputs the workflow acts on:
       {"product": "coke", "location": "aisle_3", "confidence": 0.9}
@@ -207,7 +208,6 @@ async def test_workflow(wf_id: str, body: dict = Body(default={})):
         "location": str(overrides.get("location") or t.get("zone") or "zone_test"),
         "payload": payload,
     }
-    storage.insert_event(event)
     run = engine._new_run(wf, event)
     storage.insert_run(run)
     asyncio.create_task(engine.execute_run(run, wf, event))

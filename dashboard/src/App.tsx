@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { useStore } from './store'
 import { AppSidebar, type View } from './components/AppSidebar'
 import {
@@ -20,6 +20,8 @@ import { Runs, RunDetail } from './pages/Runs'
 import { Events } from './pages/Events'
 import { Testing } from './pages/Testing'
 import { Loader2 } from 'lucide-react'
+import { Landing } from './pages/Landing'
+import { Login, type AuthSession } from './pages/Login'
 
 const TITLES: Record<View, { title: string; sub: string }> = {
   overview: { title: 'Overview', sub: 'Live perception and agent activity at a glance' },
@@ -33,6 +35,28 @@ const TITLES: Record<View, { title: string; sub: string }> = {
 }
 
 const VIEW_KEY = 'democracy.view'
+const SESSION_KEY = 'democracy.preview.session.v1'
+
+type Route = '/' | '/login' | '/app'
+
+function readRoute(): Route {
+  if (window.location.pathname === '/login') return '/login'
+  if (window.location.pathname.startsWith('/app')) return '/app'
+  return '/'
+}
+
+function readSession(): AuthSession | null {
+  try {
+    const raw = localStorage.getItem(SESSION_KEY)
+    if (!raw) return null
+    const parsed = JSON.parse(raw) as Partial<AuthSession>
+    return typeof parsed.email === 'string' && typeof parsed.signedInAt === 'string'
+      ? { email: parsed.email, signedInAt: parsed.signedInAt }
+      : null
+  } catch {
+    return null
+  }
+}
 
 function readInitialView(): View {
   try {
@@ -46,7 +70,7 @@ function readInitialView(): View {
   return 'overview'
 }
 
-export default function App() {
+function Dashboard({ session, onSignOut }: { session: AuthSession; onSignOut: () => void }) {
   const store = useStore()
   const [view, setView] = useState<View>(readInitialView)
   // A selected run overlays a detail page on top of whichever view is active.
@@ -108,6 +132,9 @@ export default function App() {
             <Button variant="ghost" size="sm" onClick={store.clearLocalState}>
               Clear local cache
             </Button>
+            <Button variant="ghost" size="sm" onClick={onSignOut} title={session.email}>
+              Sign out
+            </Button>
           </div>
         </header>
 
@@ -131,4 +158,39 @@ export default function App() {
       <Toaster />
     </SidebarProvider>
   )
+}
+
+export default function App() {
+  const [route, setRoute] = useState<Route>(readRoute)
+  const [session, setSession] = useState<AuthSession | null>(readSession)
+
+  useEffect(() => {
+    const syncRoute = () => setRoute(readRoute())
+    window.addEventListener('popstate', syncRoute)
+    return () => window.removeEventListener('popstate', syncRoute)
+  }, [])
+
+  const navigate = (next: Route) => {
+    if (window.location.pathname !== next) window.history.pushState({}, '', next)
+    window.scrollTo({ top: 0, behavior: 'smooth' })
+    setRoute(next)
+  }
+
+  const signIn = (nextSession: AuthSession) => {
+    localStorage.setItem(SESSION_KEY, JSON.stringify(nextSession))
+    setSession(nextSession)
+    navigate('/app')
+  }
+
+  const signOut = () => {
+    localStorage.removeItem(SESSION_KEY)
+    setSession(null)
+    navigate('/')
+  }
+
+  if (route === '/') return <Landing onOpen={() => navigate('/login')} />
+  if (route === '/login' || !session) {
+    return <Login onBack={() => navigate('/')} onSignIn={signIn} />
+  }
+  return <Dashboard session={session} onSignOut={signOut} />
 }

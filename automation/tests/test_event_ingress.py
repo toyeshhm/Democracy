@@ -57,6 +57,25 @@ class EventIngressTests(unittest.TestCase):
             {"accepted": True, "duplicate": True, "runs_started": []},
         )
 
+    def test_workflow_test_does_not_enter_the_live_event_feed(self):
+        workflow = {
+            "id": "wf_test",
+            "name": "Isolated test",
+            "enabled": True,
+            "trigger": {"event_type": "spill", "zone": "aisle_1"},
+            "steps": [],
+        }
+        with patch.object(main.storage, "get_workflow", return_value=workflow), patch.object(
+            main.storage, "insert_event"
+        ) as insert_event, patch.object(main.storage, "insert_run"), patch.object(
+            main.engine, "execute_run", new=AsyncMock(return_value=None)
+        ):
+            result = asyncio.run(main.test_workflow("wf_test", {}))
+
+        insert_event.assert_not_called()
+        self.assertTrue(result["accepted"])
+        self.assertTrue(result["run_id"].startswith("run_"))
+
 
 if __name__ == "__main__":
     unittest.main()

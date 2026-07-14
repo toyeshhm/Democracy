@@ -597,18 +597,20 @@ export function Testing({ store }: { store: Store }) {
           if (publishEvents) {
             setLiveEvents((prev) => [...(payload.events ?? []), ...prev].slice(0, 50))
           }
-          if (publishEvents) store.ingestEvents(events)
           if (publishEvents && api.configured()) {
             // Fire-and-forget: live mode shouldn't block the next tick on
             // automation's run bookkeeping the way the manual flow does.
             events.forEach((event) => {
-              api.postEvent(event).catch((err) => {
-                setLiveError(
-                  `Detection returned events, but posting to automation failed: ${
-                    err instanceof Error ? err.message : String(err)
-                  }`,
-                )
-              })
+              api
+                .postEvent(event)
+                .then(() => store.ingestEvents([event]))
+                .catch((err) => {
+                  setLiveError(
+                    `Detection returned events, but posting to automation failed: ${
+                      err instanceof Error ? err.message : String(err)
+                    }`,
+                  )
+                })
             })
           }
         }
@@ -876,16 +878,15 @@ export function Testing({ store }: { store: Store }) {
       store.setTestingResult(payload)
 
       if (events.length) {
-        // Persist testing detections into the UI event log immediately.
-        store.ingestEvents(events)
-
         // Send to automation so workflow runs are created and reflected in Runs.
         let postError: string | null = null
         if (api.configured()) {
+          const persistedEvents: AppEvent[] = []
           const posts = events.map(async (event) =>
             api
               .postEvent(event)
               .then((res) => {
+                persistedEvents.push(event)
                 for (const runId of res?.runs_started ?? []) runIds.push(runId)
                 return res
               })
@@ -899,6 +900,7 @@ export function Testing({ store }: { store: Store }) {
               }),
           )
           await Promise.all(posts)
+          if (persistedEvents.length) store.ingestEvents(persistedEvents)
           if (postError) runError = postError
           if (postError) store.setTestingError(postError)
           // Surface the agent working live in this tab. The H agent runs far

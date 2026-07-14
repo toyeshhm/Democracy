@@ -111,7 +111,9 @@ every detection and workflow run step by step.
   live reactions.
 - **Bring your own camera:** a go2rtc gateway plus ONVIF auto-discovery connect
   Hikvision, Dahua, Amcrest, Reolink, and other ONVIF cameras. Scan the LAN, pick
-  a camera, connect. Video stays on the local network and only events leave.
+  a camera, connect. Camera streams remain local; when a hosted vision reasoner
+  is configured, sampled frames are sent to that provider for semantic analysis.
+  Self-host the reasoner to keep that analysis on the local network too.
 
 ## Built with
 
@@ -138,9 +140,11 @@ demo/          pre-recorded clips and event sender scripts
 deploy/        Docker images and the edge camera-gateway bundle
 ```
 
-Perception runs at the edge, next to the camera. Video never leaves the local
-network; only small event payloads are posted to the automation service, which
-can live anywhere. See [PLAN.md](PLAN.md) for the full architecture and
+Perception runs at the edge, next to the camera. Local grounding and tracking
+stay beside the camera. A configured hosted vision reasoner receives sampled
+frames; a self-hosted reasoner keeps the complete video path local. Small event
+payloads are posted to the automation service, which can live anywhere. See
+[PLAN.md](PLAN.md) for the full architecture and
 [docs/CAMERA_INTEGRATION.md](docs/CAMERA_INTEGRATION.md) for how cameras connect.
 
 ## Getting started
@@ -173,6 +177,11 @@ are unavailable. Copy each `.env.example` and configure the deployment:
 - `dashboard/.env`: `VITE_AUTOMATION_URL` and `VITE_PERCEPTION_URL` point the UI
   at the two backends. The pinned MediaPipe asset URLs have optional overrides
   for self-hosted or air-gapped deployments.
+
+The dashboard includes a public landing page and a polished preview login flow.
+That login stores a local browser session so the product shell can be evaluated;
+it is not server-side authentication. Connect an identity provider and enforce
+authorization in the backend before exposing a production deployment.
 
 See [perception/OPTIONAL_VISION_BACKENDS.md](perception/OPTIONAL_VISION_BACKENDS.md)
 for isolated dependency lanes, reproducible detector benchmarks, and promotion

@@ -302,18 +302,20 @@ export function VideoCapture({
         }
         if (observations.length) store.ingestObservations(observations)
         if (events.length) {
-          store.ingestEvents(events)
           if (api.configured()) {
+            const persistedEvents: AppEvent[] = []
             await Promise.all(
               events.map((event) =>
                 api
                   .postEvent(event)
                   .then((r) => {
+                    persistedEvents.push(event)
                     for (const id of r?.runs_started ?? []) runIds.push(id)
                   })
                   .catch(() => {}),
               ),
             )
+            if (persistedEvents.length) store.ingestEvents(persistedEvents)
             if (runIds.length) onRunsStarted([...runIds])
             store.refreshRuns()
           }

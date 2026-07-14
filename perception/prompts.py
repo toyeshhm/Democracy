@@ -36,7 +36,7 @@ PRODUCT_CONTEXT = (
     "picking up, holding, carrying, placing into a bag/cart, or removing an item "
     "from a shelf. In the detail, name the specific object AND read its brand / "
     "product name off the packaging if any text or logo is legible "
-    "(e.g. \"person picks a Cap'n Crunch cereal box off the shelf\"); if the "
+    "(e.g. \"person picks a cereal box off the shelf\"); if the "
     "label is not clearly readable, describe it generically instead of guessing. "
     "These findings "
     "are treated as hypotheses and will only fire when adjacent-frame motion and "

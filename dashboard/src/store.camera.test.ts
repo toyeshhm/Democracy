@@ -1,7 +1,8 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import type { AppEvent } from './types'
 import {
   isBackendCameraId,
+  loadPersistedState,
   mergeObservationEvents,
   observationDisplayLabel,
 } from './store'
@@ -31,6 +32,31 @@ describe('isBackendCameraId', () => {
     expect(isBackendCameraId('cam_08f7452f')).toBe(true)
     expect(isBackendCameraId('cam_lobby')).toBe(false)
     expect(isBackendCameraId('cam_local_custom')).toBe(false)
+  })
+})
+
+describe('live event persistence', () => {
+  it('does not hydrate stale event rows from browser storage', () => {
+    const values = new Map<string, string>()
+    vi.stubGlobal('localStorage', {
+      getItem: (key: string) => values.get(key) ?? null,
+      setItem: (key: string, value: string) => values.set(key, value),
+      clear: () => values.clear(),
+      removeItem: (key: string) => values.delete(key),
+    })
+    localStorage.setItem('democracy.state.v2', JSON.stringify({
+      events: [{
+        event_id: 'evt_seeded',
+        event_type: 'item_removed_from_shelf',
+        timestamp: '2026-07-13T10:00:00Z',
+        confidence: 0.99,
+        location: 'local_camera',
+        payload: { detail: 'seeded browser row' },
+      }],
+    }))
+
+    expect(loadPersistedState().events).toEqual([])
+    vi.unstubAllGlobals()
   })
 })
 
