@@ -49,7 +49,7 @@ export function Cameras({ store }: { store: Store }) {
 
       {store.cameras.length === 0 ? (
         <EmptyState>
-          No cameras yet. Connect Night Owl, a webcam, RTSP feed, or clip to start producing events.
+          No cameras yet. Connect an application window, webcam, RTSP feed, or clip to start producing events.
         </EmptyState>
       ) : (
         <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
@@ -194,12 +194,12 @@ function AddCameraDialog({
   onAdd: (c: NewCamera) => void
 }) {
   const [name, setName] = useState('')
-  const [zone, setZone] = useState('zone_a')
+  const [zone, setZone] = useState('')
   const [source, setSource] = useState<CameraSource>('rtsp')
   const [url, setUrl] = useState('')
   const [webcamIndex, setWebcamIndex] = useState('1')
   const [screenRegion, setScreenRegion] = useState('')
-  const [appName, setAppName] = useState('Night Owl Protect CMS')
+  const [appName, setAppName] = useState('')
   const [windowCrop, setWindowCrop] = useState('')
   const [detects, setDetects] = useState<EventType[]>([])
   const [customType, setCustomType] = useState('')
@@ -393,7 +393,7 @@ function AddCameraDialog({
             </div>
 
             <Field label="Zone" hint="Used to route events to zone-scoped automations.">
-              <Input value={zone} onChange={(e) => setZone(e.target.value)} placeholder="zone_a" />
+              <Input value={zone} onChange={(e) => setZone(e.target.value)} placeholder="Location identifier" />
             </Field>
 
             {eventPicker}
@@ -496,14 +496,14 @@ function AddCameraDialog({
 
             {usesScreen && (
               <Field
-                label="Night Owl window region"
-                hint="Optional: X,Y,width,height in screen pixels. Leave blank to capture the entire primary display. Keep Night Owl visible."
+                label="Window region"
+                hint="Optional: X,Y,width,height in screen pixels. Leave blank to capture the entire primary display."
               >
                 <Input
                   value={screenRegion}
                   onChange={(e) => setScreenRegion(e.target.value)}
                   placeholder="e.g. 120,180,1280,720"
-                  aria-label="Night Owl window region"
+                  aria-label="Window region"
                 />
                 {!screenRegionValid && (
                   <span className="text-xs text-destructive">Use X,Y,width,height; width and height must each be at least 64.</span>
@@ -525,7 +525,7 @@ function AddCameraDialog({
                 </Field>
                 <Field
                   label="Crop out toolbars"
-                  hint="Optional: X,Y,width,height in that window's own pixels, so only the video feed shows — not Night Owl's own chrome. Leave blank to capture the whole window."
+                  hint="Optional: X,Y,width,height in the window's own pixels. Leave blank to capture the whole window."
                 >
                   <Input
                     value={windowCrop}
@@ -550,7 +550,7 @@ function AddCameraDialog({
                     value={url}
                     onChange={(e) => setUrl(e.target.value)}
                     placeholder={
-                      source === 'rtsp' ? 'rtsp://10.0.0.20/stream1' : 'https://…/index.m3u8'
+                      source === 'rtsp' ? 'rtsp://camera-host/stream' : 'https://camera-host/stream.m3u8'
                     }
                   />
                 </Field>
@@ -572,7 +572,7 @@ function AddCameraDialog({
             )}
 
             <Field label="Zone" hint="Used to route events to zone-scoped automations.">
-              <Input value={zone} onChange={(e) => setZone(e.target.value)} placeholder="zone_a" />
+              <Input value={zone} onChange={(e) => setZone(e.target.value)} placeholder="Location identifier" />
             </Field>
 
             {eventPicker}

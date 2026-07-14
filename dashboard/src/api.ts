@@ -1,6 +1,5 @@
 // Typed client for the automation/ service (PLAN.md §Data contracts).
-// Every call is best-effort: callers fall back to local state when the
-// backend is unreachable, so the dashboard always demos.
+// Backend failures are surfaced to callers; the UI never fabricates success.
 
 import type {
   AppEvent,
@@ -12,7 +11,6 @@ import type {
   ResolveCameraResponse,
   Run,
   Workflow,
-  AgentFeed,
   TestWorkflowInput,
 } from './types'
 
@@ -20,10 +18,9 @@ export const AUTOMATION_URL = import.meta.env.VITE_AUTOMATION_URL as
   | string
   | undefined
 
-// The perception/ camera-control + detect API (mirrors Testing.tsx). Always
-// has a localhost default so camera calls are best-effort, not gated on config.
-export const PERCEPTION_URL =
-  (import.meta.env.VITE_PERCEPTION_URL as string | undefined) ?? 'http://localhost:8008'
+export const PERCEPTION_URL = import.meta.env.VITE_PERCEPTION_URL as
+  | string
+  | undefined
 
 const TIMEOUT_MS = 3000
 
@@ -44,6 +41,7 @@ async function req<T>(path: string, init?: RequestInit, timeoutMs = TIMEOUT_MS):
 // Same best-effort/timeout style as `req`, but pointed at the perception base.
 // `timeoutMs` overrides the default fetch timeout for slow calls (e.g. discovery).
 async function preq<T>(path: string, init?: RequestInit, timeoutMs = TIMEOUT_MS): Promise<T> {
+  if (!PERCEPTION_URL) throw new ApiError('VITE_PERCEPTION_URL not set')
   return request<T>(PERCEPTION_URL, path, init, timeoutMs)
 }
 
@@ -81,7 +79,6 @@ export interface LiveCameraStatus {
 }
 
 export interface BackendStatus {
-  h_agent: { mode: string; key_present: boolean; region: string }
   composio: {
     configured: boolean
     key_present: boolean
@@ -90,8 +87,6 @@ export interface BackendStatus {
     reason: string | null
     checked_at: string
   }
-  gradium: { configured: boolean }
-  nemoclaw: { url: string; active: boolean }
   counts: { events: number; workflows: number; runs: number }
 }
 
@@ -157,14 +152,6 @@ export const api = {
   listRuns: (limit = 50) => req<Run[]>(`/runs?limit=${limit}`),
   getRun: (id: string) => req<Run>(`/runs/${id}`),
 
-  // live agent view — the agent's actual movements for an H session, proxied
-  // by the automation service so the browser can render screenshots + actions.
-  agentFeed: (sessionId: string) =>
-    req<AgentFeed>(`/agent/sessions/${encodeURIComponent(sessionId)}/events`, undefined, 15000),
-  // Absolute URL for a proxied screenshot path returned in an AgentFeed.
-  agentScreenshotUrl: (path: string) =>
-    AUTOMATION_URL ? `${AUTOMATION_URL}${path}` : path,
-
   // live cameras (perception service)
   perceptionConfigured: () => Boolean(PERCEPTION_URL),
   liveStart: (body: {
@@ -205,8 +192,10 @@ export const deleteCamera = (id: string) =>
   preq<void>(`/cameras/${id}`, { method: 'DELETE' })
 
 // URL of the latest sampled JPEG frame — used for the live camera preview.
-export const cameraSnapshotUrl = (id: string) => `${PERCEPTION_URL}/cameras/${id}/latest.jpg`
-export const cameraStreamUrl = (id: string) => `${PERCEPTION_URL}/cameras/${id}/stream.mjpg`
+export const cameraSnapshotUrl = (id: string) =>
+  PERCEPTION_URL ? `${PERCEPTION_URL}/cameras/${id}/latest.jpg` : ''
+export const cameraStreamUrl = (id: string) =>
+  PERCEPTION_URL ? `${PERCEPTION_URL}/cameras/${id}/stream.mjpg` : ''
 
 // --- ONVIF discovery (best-effort, base = PERCEPTION_URL) -------------------
 

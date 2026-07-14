@@ -9,7 +9,7 @@ import { Card, CardContent } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
 import { Textarea } from '@/components/ui/textarea'
 import { Badge } from '@/components/ui/badge'
-import { Sparkles, Send, Loader2, ArrowRight, Bot, Plug, Split, Volume2, Wrench, Clock } from 'lucide-react'
+import { Sparkles, Send, Loader2, ArrowRight, Plug, Split, Wrench, Clock } from 'lucide-react'
 
 type Draft = Workflow & { _valid?: boolean; _validation_error?: string }
 type Msg =
@@ -19,15 +19,13 @@ type Msg =
 const EXAMPLES = [
   'When there is a spill, log the time and location to a Google Doc',
   'If a zone gets busy with more than 30 people, alert staff on Slack',
-  "When it's quiet, have an agent research wholesale coffee prices",
-  'On a safety violation, file an incident report in our portal',
+  "When it's quiet, send an operations summary to Slack",
+  'On a safety violation, log the event and alert the safety channel',
 ]
 
-const STEP_ICON: Record<string, typeof Bot> = {
-  h_agent: Bot,
+const STEP_ICON: Record<string, typeof Wrench> = {
   composio: Plug,
   condition: Split,
-  voice: Volume2,
   mcp: Wrench,
 }
 
@@ -54,7 +52,7 @@ export function Assistant({ store, onNavigate }: { store: Store; onNavigate: (v:
         ...m,
         {
           role: 'assistant',
-          error: 'Could not generate — is the automation backend running? (needs the NVIDIA key for the AI, falls back to a keyword draft otherwise)',
+          error: 'Could not generate a workflow. Verify the automation backend and NVIDIA model configuration.',
         },
       ])
     } finally {
@@ -68,9 +66,13 @@ export function Assistant({ store, onNavigate }: { store: Store; onNavigate: (v:
     const { _valid, _validation_error, ...wf } = draft
     void _valid
     void _validation_error
-    await store.saveWorkflow(wf as Workflow, true)
-    toast.success(`Created "${wf.name}"`, { description: 'Opening Workflows…' })
-    onNavigate('automations')
+    try {
+      await store.saveWorkflow(wf as Workflow, true)
+      toast.success(`Created "${wf.name}"`, { description: 'Opening Workflows…' })
+      onNavigate('automations')
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : 'Workflow was not saved')
+    }
   }
 
   return (
@@ -85,7 +87,7 @@ export function Assistant({ store, onNavigate }: { store: Store; onNavigate: (v:
               <h2 className="font-display text-xl">Describe an automation</h2>
               <p className="mt-1 max-w-md text-sm text-muted-foreground">
                 Tell me what should happen when the cameras detect something. I’ll build the
-                workflow — including what to have the H Company agent do.
+                workflow using integrations, conditions, inventory actions, or MCP tools.
               </p>
             </div>
             <div className="flex flex-wrap justify-center gap-2">
@@ -192,7 +194,7 @@ function DraftCard({ draft, onCreate }: { draft: Draft; onCreate: () => void }) 
         </div>
         <div className="flex flex-wrap items-center gap-1.5">
           {draft.steps.map((s: WorkflowStep, i) => {
-            const Icon = STEP_ICON[s.type] ?? Bot
+            const Icon = STEP_ICON[s.type] ?? Wrench
             return (
               <span key={s.id ?? i} className="flex items-center gap-1.5">
                 {i > 0 && <ArrowRight className="size-3 text-muted-foreground" />}
@@ -218,9 +220,9 @@ function DraftCard({ draft, onCreate }: { draft: Draft; onCreate: () => void }) 
 
 function stepLabel(s: WorkflowStep): string {
   const c = s.config as Record<string, unknown>
-  if (s.type === 'h_agent') return `H agent: ${(c.agent as string) ?? 'run'}`
   if (s.type === 'composio') return String(c.action ?? 'composio')
   if (s.type === 'condition') return `if ${String(c.expression ?? '…')}`
   if (s.type === 'mcp') return `MCP: ${(c.tool as string) ?? 'tool'}`
-  return 'voice'
+  if (s.type === 'inventory_adjust') return `Inventory: ${String(c.sku ?? 'SKU')}`
+  return String(s.type)
 }

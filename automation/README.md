@@ -8,20 +8,15 @@ confidence + per-(workflow, zone) cooldown) starts async runs; the engine
 executes steps sequentially with `{{event.*}}` templating and persists
 per-step status live:
 
-- **h_agent**: H Company hosted Agent API (or mock). Real modes fail closed unless the agent reaches a terminal state with a usable answer; dependent steps are skipped on timeout. See [NOTES.md](NOTES.md).
 - **composio**: Slack / Drive / Sheets via Composio SDK; fails unless execution is confirmed. See [NOTES.md](NOTES.md).
 - **condition**: gate on event payload, e.g. `payload.count > 20`.
 - **inventory_adjust**: idempotent persisted stock changes with before/after counts.
 
-H Agent polling performs one final bounded session refresh at the configured
-time-budget boundary. This recovers answers that complete between scheduled
-polls while still failing closed when the session remains active or terminal
-without a usable answer.
-- **voice**: fail-closed Gradium TTS; stores confirmed audio output.
+- **mcp**: invoke a configured MCP tool and record its real result.
 
 Contracts: [../shared/event_schema.json](../shared/event_schema.json),
-[../shared/workflow_schema.json](../shared/workflow_schema.json). Two demo
-workflows are seeded on first boot.
+[../shared/workflow_schema.json](../shared/workflow_schema.json). Fresh databases
+start empty; cameras, workflows, inventory, events, and runs are user-created.
 
 ## Quickstart
 
@@ -47,8 +42,7 @@ until real execution is configured. To go real, follow [NOTES.md](NOTES.md).
 main.py            # FastAPI app + routes
 engine.py          # matching, cooldown, templating, run execution
 storage.py         # SQLite (events / workflows / runs as JSON rows)
-seeds.py           # demo workflows seeded on first boot
-steps/             # h_agent, composio_step, condition, voice executors
+steps/             # Composio, condition, inventory, and MCP executors
 send_event.py      # dev tool: post schema-valid events
-NOTES.md           # H Company + Composio integration handbook
+NOTES.md           # external integration handbook
 ```

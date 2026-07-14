@@ -46,10 +46,9 @@ def build_event(event_type, verdict, zone, frame, snapshot_base_url=None, model=
 
 
 def validate(event) -> str | None:
-    """Return None if valid, else a short error string. No-op if jsonschema
-    isn't installed."""
+    """Return None if valid, else a short error string."""
     if not _SCHEMA or not jsonschema:
-        return None
+        return "event schema validation is unavailable"
     try:
         jsonschema.validate(event, _SCHEMA)
         return None
@@ -73,6 +72,8 @@ class Emitter:
         err = validate(event)
         if err:
             print(f"  ! event failed schema validation: {err}", file=sys.stderr)
+            self.failed += 1
+            return False
 
         if self._fh:
             self._fh.write(json.dumps(event) + "\n")

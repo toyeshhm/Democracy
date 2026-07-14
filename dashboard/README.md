@@ -1,7 +1,7 @@
 # dashboard
 
 The Democracy console, a single-page app to connect cameras, manage
-integrations, wire up automations, and watch the live event feed and agent
+integrations, wire up automations, and watch the live event feed and workflow
 activity.
 
 Vite + React + TypeScript, no UI-library dependencies (hand-rolled CSS design
@@ -18,18 +18,23 @@ npm run build    # typecheck + production build to dist/
 ## How it talks to the backend
 
 Set `VITE_AUTOMATION_URL` (see `.env.example`) to the `automation/` service.
-When reachable, the dashboard polls `GET {url}/events` for live events. When
-it is not, it falls back to a local simulation so the UI always demos. State
-(cameras, integrations, automations) persists to `localStorage`; **Reset demo**
-clears it.
+When reachable, the dashboard polls `GET {url}/events` for live events. When a
+service is unavailable, the UI reports it as offline and does not synthesize
+events, cameras, workflows, connections, or successful mutations. UI cache is
+kept in `localStorage`; **Clear local cache** removes it.
+
+For browser cameras, the live tracker lazily loads MediaPipe Tasks Vision and
+sends normalized hand boxes alongside each frame. Initialization never blocks
+the server tracker, and the server pose model remains the fallback. Override
+the pinned asset URLs in `.env` when the deployment must self-host them.
 
 ## Pages
 
-- **Overview**: stat tiles, live event feed, agent-activity panel.
+- **Overview**: stat tiles, video analysis, workflow activity, and live events.
 - **Cameras**: connect a webcam / RTSP / HLS / clip, pick a zone and which
   event types to detect; pause/resume/remove.
-- **Integrations**: connect H Company Agent, Google Drive/Sheets, Slack,
-  Gradium Voice, custom webhooks; or create a new integration target.
+- **Integrations**: link supported Composio destinations and inspect backend
+  execution readiness.
 - **Automations**: rules mapping an event type (+ zone + confidence
   threshold) to a set of integration actions.
 - **Event log**: full, filterable event history.
@@ -39,10 +44,10 @@ clears it.
 ```
 src/
   App.tsx            # shell + view switching
-  store.ts           # state, localStorage, live polling + simulation
+  store.ts           # state, localStorage, and live backend polling
   types.ts           # mirrors shared/event_schema.json + config entities
   constants.ts       # event-type / category / source metadata
-  mockData.ts        # seed cameras, integration catalog, automations, events
+  integrations.ts    # supported integration capability definitions
   components/         # Sidebar, Modal, icons
   pages/             # Overview, Cameras, Integrations, Automations, Events
 ```

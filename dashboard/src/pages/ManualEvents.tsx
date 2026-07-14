@@ -3,17 +3,14 @@ import { toast } from 'sonner'
 import type { AppEvent } from '../types'
 import type { Store } from '../store'
 import { api } from '../api'
-import { SUGGESTED_EVENT_TYPES, eventMeta } from '../constants'
+import { eventMeta } from '../constants'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Slider } from '@/components/ui/slider'
 import { Badge } from '@/components/ui/badge'
-import { EventIcon } from '../components/ui-kit'
 import { Send, Zap } from 'lucide-react'
-
-const COUNT_LIKE = /count|traffic|crowd|queue|occupancy|people/i
 
 function uid() {
   return `evt_${Date.now().toString(36)}${Math.floor(Math.random() * 1e6).toString(36)}`
@@ -34,11 +31,11 @@ export function ManualEvents({ store }: { store: Store }) {
   // result drives the toast, so a truly-down backend still reports clearly.
   void store
   const online = api.configured()
-  const [type, setType] = useState('spill')
-  const [zone, setZone] = useState('zone_a')
+  const [type, setType] = useState('')
+  const [zone, setZone] = useState('')
   const [count, setCount] = useState('')
   const [detail, setDetail] = useState('')
-  const [confidence, setConfidence] = useState(0.9)
+  const [confidence, setConfidence] = useState(0.5)
   const [busy, setBusy] = useState(false)
 
   const report = (n: number | null, label: string) => {
@@ -50,39 +47,20 @@ export function ManualEvents({ store }: { store: Store }) {
     else toast.info(`Sent ${label} — no workflows matched`)
   }
 
-  const quickSend = async (t: string) => {
-    setBusy(true)
-    const payload: Record<string, unknown> = COUNT_LIKE.test(t)
-      ? { count: 25 }
-      : { detail: `${eventMeta(t).label} detected (test)` }
-    report(
-      await emit({
-        event_id: uid(),
-        event_type: t,
-        timestamp: new Date().toISOString(),
-        confidence: 0.9,
-        location: 'zone_a',
-        payload,
-      }),
-      eventMeta(t).label,
-    )
-    setBusy(false)
-  }
-
   const sendCustom = async () => {
+    if (!type.trim() || !zone.trim()) return
     setBusy(true)
     const n = Number(count)
     const payload: Record<string, unknown> = {}
     if (count.trim() && !Number.isNaN(n)) payload.count = n
     if (detail.trim()) payload.detail = detail.trim()
-    if (Object.keys(payload).length === 0) payload.detail = `${eventMeta(type).label} detected (test)`
     report(
       await emit({
         event_id: uid(),
-        event_type: type.trim() || 'spill',
+        event_type: type.trim(),
         timestamp: new Date().toISOString(),
         confidence,
-        location: zone.trim() || 'zone_a',
+        location: zone.trim(),
         payload,
       }),
       eventMeta(type).label,
@@ -101,38 +79,8 @@ export function ManualEvents({ store }: { store: Store }) {
         </Badge>
       </CardHeader>
       <CardContent className="flex flex-col gap-5">
-        {/* Quick send — one click per event type */}
-        <div className="flex flex-col gap-2">
-          <Label className="text-muted-foreground">Quick send</Label>
-          <div className="flex flex-wrap gap-2">
-            {SUGGESTED_EVENT_TYPES.map((t) => {
-              const m = eventMeta(t)
-              return (
-                <Button
-                  key={t}
-                  variant="outline"
-                  size="sm"
-                  className="gap-1.5"
-                  disabled={busy || !online}
-                  onClick={() => quickSend(t)}
-                  style={{ borderColor: `${m.color}40` }}
-                >
-                  <span style={{ color: m.color }} className="flex">
-                    <EventIcon type={t} className="size-3.5" />
-                  </span>
-                  {m.label}
-                </Button>
-              )
-            })}
-          </div>
-          <p className="text-xs text-muted-foreground">
-            Fires an event in zone_a at 90% confidence — every matching workflow runs.
-          </p>
-        </div>
-
-        {/* Customize */}
         <div className="flex flex-col gap-3 rounded-lg border bg-card/50 p-3">
-          <Label className="text-muted-foreground">Custom event</Label>
+          <Label className="text-muted-foreground">Event payload</Label>
           <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
             <div className="flex flex-col gap-1.5">
               <Label className="text-xs">Event type</Label>
@@ -141,12 +89,12 @@ export function ManualEvents({ store }: { store: Store }) {
                 onChange={(e) =>
                   setType(e.target.value.toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_+|_+$/g, ''))
                 }
-                placeholder="spill, foot_traffic, …"
+                placeholder="event_type"
               />
             </div>
             <div className="flex flex-col gap-1.5">
               <Label className="text-xs">Zone</Label>
-              <Input value={zone} onChange={(e) => setZone(e.target.value)} placeholder="zone_a" />
+              <Input value={zone} onChange={(e) => setZone(e.target.value)} placeholder="location identifier" />
             </div>
             <div className="flex flex-col gap-1.5">
               <Label className="text-xs">Count (optional)</Label>
@@ -154,7 +102,7 @@ export function ManualEvents({ store }: { store: Store }) {
                 type="number"
                 value={count}
                 onChange={(e) => setCount(e.target.value)}
-                placeholder="e.g. 25"
+                placeholder="numeric value"
               />
             </div>
             <div className="flex flex-col gap-1.5">
@@ -177,8 +125,12 @@ export function ManualEvents({ store }: { store: Store }) {
             />
           </div>
           <div>
-            <Button onClick={sendCustom} disabled={busy || !online} className="gap-1.5">
-              <Send className="size-4" /> Send custom event
+            <Button
+              onClick={sendCustom}
+              disabled={busy || !online || !type.trim() || !zone.trim()}
+              className="gap-1.5"
+            >
+              <Send className="size-4" /> Send event
             </Button>
           </div>
         </div>

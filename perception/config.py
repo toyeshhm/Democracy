@@ -79,10 +79,25 @@ class Config:
     grounding_url: str
     grounding_threshold: float
     grounding_timeout: float
-    # Local YOLO object detector (the real, working grounding backend).
+    # Local object detector. ``grounding_backend`` remains as a compatibility
+    # alias while callers migrate to the provider-specific field.
     grounding_backend: str
+    object_detector_provider: str
     yolo_model: str
     yolo_conf: float
+    yolo_imgsz: int
+    yolo_device: str
+    rfdetr_model: str
+    rfdetr_conf: float
+    rfdetr_device: str
+    # Lightweight pose model used to ground moving hands at wrist keypoints.
+    hand_pose_model: str
+    hand_pose_conf: float
+    hand_keypoint_conf: float
+    hand_pose_imgsz: int
+    # The live endpoint reuses asynchronous semantic results between frames.
+    live_semantic_refresh_seconds: float
+    live_semantic_ttl_seconds: float
 
     @classmethod
     def from_env(cls) -> "Config":
@@ -95,6 +110,12 @@ class Config:
         # Empty VLM_DISCOVER_MODEL → reuse the primary model for discovery too.
         discover_model = os.getenv("VLM_DISCOVER_MODEL", DEFAULT_DISCOVER_MODEL) or model
         api_key = os.getenv("VLM_API_KEY") or os.getenv("NVIDIA_API_KEY")
+        provider = os.getenv("OBJECT_DETECTOR_PROVIDER", "yolo").strip().lower()
+        provider = {"rf-detr": "rfdetr", "rf_detr": "rfdetr"}.get(provider, provider)
+        if provider not in {"yolo", "rfdetr"}:
+            raise ValueError(
+                "OBJECT_DETECTOR_PROVIDER must be one of: yolo, rfdetr"
+            )
         return cls(
             api_key=api_key,
             auth_scheme=os.getenv("VLM_AUTH_SCHEME", "bearer").strip().lower(),
@@ -107,13 +128,31 @@ class Config:
             request_timeout=float(os.getenv("VLM_TIMEOUT", "60")),
             temperature=float(os.getenv("VLM_TEMPERATURE", "0.1")),
             max_tokens=int(os.getenv("VLM_MAX_TOKENS", "512")),
-            # Grounding is a required local safety layer. Environment settings
-            # cannot disable or swap it for the deprecated hosted DINO path.
+            # Object detection is a required local safety layer. Legacy
+            # GROUNDING_BACKEND/GROUNDING_ENABLED settings cannot disable it.
             grounding_enabled=True,
             grounding_url=os.getenv("GROUNDING_URL", DEFAULT_GROUNDING_URL),
             grounding_threshold=float(os.getenv("GROUNDING_THRESHOLD", "0.3")),
             grounding_timeout=float(os.getenv("GROUNDING_TIMEOUT", "15")),
-            grounding_backend="yolo",
-            yolo_model=os.getenv("YOLO_MODEL", "yolov8s.pt"),
-            yolo_conf=float(os.getenv("YOLO_CONF", "0.25")),
+            grounding_backend=provider,
+            object_detector_provider=provider,
+            # Medium YOLO11 at 960px improves small-object recall in wide
+            # security-camera frames without the extreme latency of x-large.
+            yolo_model=os.getenv("YOLO_MODEL", "yolo11m.pt"),
+            yolo_conf=float(os.getenv("YOLO_CONF", "0.30")),
+            yolo_imgsz=int(os.getenv("YOLO_IMGSZ", "960")),
+            yolo_device=os.getenv("YOLO_DEVICE", "auto"),
+            rfdetr_model=os.getenv("RFDETR_MODEL", "small"),
+            rfdetr_conf=float(os.getenv("RFDETR_CONF", "0.35")),
+            rfdetr_device=os.getenv("RFDETR_DEVICE", "auto"),
+            hand_pose_model=os.getenv("HAND_POSE_MODEL", "yolo11n-pose.pt"),
+            hand_pose_conf=float(os.getenv("HAND_POSE_CONF", "0.25")),
+            hand_keypoint_conf=float(os.getenv("HAND_KEYPOINT_CONF", "0.45")),
+            hand_pose_imgsz=int(os.getenv("HAND_POSE_IMGSZ", "640")),
+            live_semantic_refresh_seconds=float(
+                os.getenv("LIVE_SEMANTIC_REFRESH_SECONDS", "0.75")
+            ),
+            live_semantic_ttl_seconds=float(
+                os.getenv("LIVE_SEMANTIC_TTL_SECONDS", "2.5")
+            ),
         )

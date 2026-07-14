@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { toast } from 'sonner'
 import type { Store } from '../store'
-import type { AuthType, Integration, IntegrationCategory } from '../types'
+import type { Integration } from '../types'
 import { CATEGORY_LABEL } from '../constants'
 import { api, type BackendStatus, type ComposioTool } from '../api'
 import { Card, CardContent } from '@/components/ui/card'
@@ -9,31 +9,20 @@ import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Badge } from '@/components/ui/badge'
 import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from '@/components/ui/select'
-import {
   Dialog,
   DialogContent,
   DialogDescription,
-  DialogFooter,
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog'
-import { Field } from './Cameras'
 import { StatusDot } from '@/components/ui-kit'
 import type { ComponentType } from 'react'
 import {
   Plus,
   Check,
-  Bot,
   Folder,
   Sheet,
   MessageSquare,
-  Volume2,
   Link2,
   Plug,
   Loader2,
@@ -50,10 +39,6 @@ const COMPOSIO_TOOLKIT: Record<string, 'slack' | 'googlesheets' | 'googledrive'>
 // Integrations whose real state lives in automation/.env — when the backend
 // is reachable we show its truth and disable the local connect/disconnect.
 const ENV_MANAGED: Record<string, (s: BackendStatus) => { connected: boolean; label?: string }> = {
-  h_agent: (s) => ({
-    connected: s.h_agent.key_present,
-    label: s.h_agent.key_present ? `mode: ${s.h_agent.mode}` : undefined,
-  }),
   gdrive: (s) => ({
     connected: s.composio.execution_ready && s.composio.toolkits.googledrive,
     label: s.composio.execution_ready && s.composio.toolkits.googledrive ? 'execution ready' : undefined,
@@ -66,37 +51,24 @@ const ENV_MANAGED: Record<string, (s: BackendStatus) => { connected: boolean; la
     connected: s.composio.execution_ready && s.composio.toolkits.slack,
     label: s.composio.execution_ready && s.composio.toolkits.slack ? 'execution ready' : undefined,
   }),
-  gradium_voice: (s) => ({ connected: s.gradium.configured }),
 }
 
 const ENV_HINT: Record<string, string> = {
-  h_agent: 'Set HAI_API_KEY in automation/.env',
   gdrive: 'Requires an execution-enabled Composio key and linked Google Drive account',
   gsheets: 'Requires an execution-enabled Composio key and linked Google Sheets account',
   slack: 'Requires an execution-enabled Composio key and linked Slack account',
-  gradium_voice: 'Set GRADIUM_API_KEY in automation/.env',
 }
 
 type LogoIcon = ComponentType<{ className?: string; size?: number | string }>
 
 const LOGO: Record<string, LogoIcon> = {
-  h_agent: Bot,
   gdrive: Folder,
   gsheets: Sheet,
   slack: MessageSquare,
-  gradium_voice: Volume2,
   webhook: Link2,
 }
 
-const AUTH_COPY: Record<AuthType, { cta: string; field: string; placeholder: string }> = {
-  oauth: { cta: 'Connect account', field: 'Account email', placeholder: 'you@company.com' },
-  apikey: { cta: 'Add API key', field: 'API key', placeholder: 'sk-…' },
-  webhook: { cta: 'Save endpoint', field: 'Webhook URL', placeholder: 'https://…' },
-}
-
 export function Integrations({ store }: { store: Store }) {
-  const [connecting, setConnecting] = useState<Integration | null>(null)
-  const [creating, setCreating] = useState(false)
   const [browsing, setBrowsing] = useState(false)
   const [status, setStatus] = useState<BackendStatus | null>(null)
   // Card id currently mid-OAuth (we poll faster until it links).
@@ -182,11 +154,8 @@ export function Integrations({ store }: { store: Store }) {
         </div>
         <Badge variant="outline" className="gap-1.5">
           <StatusDot status={status ? 'live' : 'offline'} />
-          {status ? 'live status from backend' : 'local demo state'}
+          {status ? 'live status from backend' : 'backend unavailable'}
         </Badge>
-        <Button variant="outline" onClick={() => setCreating(true)} className="gap-1.5">
-          Custom…
-        </Button>
         <Button onClick={() => setBrowsing(true)} className="gap-1.5">
           <Plus className="size-4" /> Add integration
         </Button>
@@ -195,12 +164,6 @@ export function Integrations({ store }: { store: Store }) {
       {status && (
         <Card>
           <CardContent className="flex flex-wrap items-center gap-2 py-3 text-sm">
-            <Badge variant="secondary" className="gap-1">
-              <Bot className="size-3" /> agent mode: {status.h_agent.mode}
-            </Badge>
-            <Badge variant="outline">
-              NemoClaw {status.nemoclaw.active ? `-> ${status.nemoclaw.url}` : 'inactive'}
-            </Badge>
             <Badge variant={status.composio.configured ? 'secondary' : 'destructive'}>
               Composio {status.composio.configured ? 'execution ready' : status.composio.reason ?? 'not ready'}
             </Badge>
@@ -260,19 +223,8 @@ export function Integrations({ store }: { store: Store }) {
                       {ENV_HINT[i.id]}
                     </span>
                   )
-                ) : i.status === 'connected' ? (
-                  <Button
-                    variant="ghost"
-                    size="sm"
-                    className="ml-auto"
-                    onClick={() => store.setIntegrationStatus(i.id, 'disconnected')}
-                  >
-                    Disconnect
-                  </Button>
                 ) : (
-                  <Button size="sm" className="ml-auto" onClick={() => setConnecting(i)}>
-                    {AUTH_COPY[i.authType].cta}
-                  </Button>
+                  <span className="ml-auto text-xs text-muted-foreground">Backend-managed</span>
                 )}
               </div>
             </CardContent>
@@ -280,27 +232,6 @@ export function Integrations({ store }: { store: Store }) {
           )
         })}
       </div>
-
-      {connecting && (
-        <ConnectDialog
-          integration={connecting}
-          onClose={() => setConnecting(null)}
-          onConnect={(label) => {
-            store.setIntegrationStatus(connecting.id, 'connected', label)
-            setConnecting(null)
-          }}
-        />
-      )}
-
-      {creating && (
-        <CreateDialog
-          onClose={() => setCreating(false)}
-          onCreate={(i) => {
-            store.addIntegration(i)
-            setCreating(false)
-          }}
-        />
-      )}
 
       {browsing && (
         <CatalogDialog
@@ -450,151 +381,6 @@ function CatalogDialog({
             </div>
           )}
         </div>
-      </DialogContent>
-    </Dialog>
-  )
-}
-
-function ConnectDialog({
-  integration,
-  onClose,
-  onConnect,
-}: {
-  integration: Integration
-  onClose: () => void
-  onConnect: (label: string) => void
-}) {
-  const copy = AUTH_COPY[integration.authType]
-  const [value, setValue] = useState('')
-  const valid = value.trim().length > 0
-
-  const labelFor = () =>
-    integration.authType === 'apikey'
-      ? `key ••••${value.trim().slice(-4)}`
-      : value.trim()
-
-  return (
-    <Dialog open onOpenChange={(o) => !o && onClose()}>
-      <DialogContent className="sm:max-w-md">
-        <DialogHeader>
-          <DialogTitle>Connect {integration.name}</DialogTitle>
-          <DialogDescription>{integration.description}</DialogDescription>
-        </DialogHeader>
-        <div className="py-2">
-          <Field
-            label={copy.field}
-            hint={
-              integration.authType === 'oauth'
-                ? 'In production this opens the provider OAuth screen via Composio.'
-                : 'Stored server-side by the automation service, never in the browser.'
-            }
-          >
-            <Input
-              value={value}
-              onChange={(e) => setValue(e.target.value)}
-              placeholder={copy.placeholder}
-              autoFocus
-            />
-          </Field>
-        </div>
-        <DialogFooter>
-          <Button variant="ghost" onClick={onClose}>
-            Cancel
-          </Button>
-          <Button disabled={!valid} onClick={() => valid && onConnect(labelFor())}>
-            {copy.cta}
-          </Button>
-        </DialogFooter>
-      </DialogContent>
-    </Dialog>
-  )
-}
-
-function CreateDialog({
-  onClose,
-  onCreate,
-}: {
-  onClose: () => void
-  onCreate: (i: Omit<Integration, 'id'>) => void
-}) {
-  const [name, setName] = useState('')
-  const [category, setCategory] = useState<IntegrationCategory>('custom')
-  const [authType, setAuthType] = useState<AuthType>('apikey')
-  const [description, setDescription] = useState('')
-  const valid = name.trim().length > 0
-
-  return (
-    <Dialog open onOpenChange={(o) => !o && onClose()}>
-      <DialogContent className="sm:max-w-md">
-        <DialogHeader>
-          <DialogTitle>Create integration</DialogTitle>
-          <DialogDescription>
-            Register a new action target for your automations.
-          </DialogDescription>
-        </DialogHeader>
-        <div className="flex flex-col gap-4 py-2">
-          <Field label="Name">
-            <Input
-              value={name}
-              onChange={(e) => setName(e.target.value)}
-              placeholder="e.g. Jira, Notion, PagerDuty"
-              autoFocus
-            />
-          </Field>
-          <Field label="Category">
-            <Select value={category} onValueChange={(v) => setCategory(v as IntegrationCategory)}>
-              <SelectTrigger>
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                {Object.entries(CATEGORY_LABEL).map(([k, v]) => (
-                  <SelectItem key={k} value={k}>
-                    {v}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-          </Field>
-          <Field label="Authentication">
-            <Select value={authType} onValueChange={(v) => setAuthType(v as AuthType)}>
-              <SelectTrigger>
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="apikey">API key</SelectItem>
-                <SelectItem value="oauth">OAuth</SelectItem>
-                <SelectItem value="webhook">Webhook</SelectItem>
-              </SelectContent>
-            </Select>
-          </Field>
-          <Field label="Description">
-            <Input
-              value={description}
-              onChange={(e) => setDescription(e.target.value)}
-              placeholder="What this integration does"
-            />
-          </Field>
-        </div>
-        <DialogFooter>
-          <Button variant="ghost" onClick={onClose}>
-            Cancel
-          </Button>
-          <Button
-            disabled={!valid}
-            onClick={() =>
-              valid &&
-              onCreate({
-                name: name.trim(),
-                category,
-                authType,
-                status: 'disconnected',
-                description: description.trim() || 'Custom integration target.',
-              })
-            }
-          >
-            Create
-          </Button>
-        </DialogFooter>
       </DialogContent>
     </Dialog>
   )

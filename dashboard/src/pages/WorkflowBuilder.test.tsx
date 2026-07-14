@@ -6,7 +6,7 @@ import type { Store } from '../store'
 
 describe('WorkflowBuilder', () => {
   it('creates a workflow with a canonical discovery trigger', async () => {
-    const saveWorkflow = vi.fn()
+    const saveWorkflow = vi.fn().mockResolvedValue(undefined)
     const store = {
       workflows: [], backendOnline: true, saveWorkflow,
       testWorkflow: vi.fn(), toggleWorkflow: vi.fn(), removeWorkflow: vi.fn(),
@@ -31,7 +31,7 @@ describe('WorkflowBuilder', () => {
   })
 
   it('creates a workflow with a persisted inventory adjustment', async () => {
-    const saveWorkflow = vi.fn()
+    const saveWorkflow = vi.fn().mockResolvedValue(undefined)
     const store = {
       workflows: [], backendOnline: true, saveWorkflow,
       testWorkflow: vi.fn(), toggleWorkflow: vi.fn(), removeWorkflow: vi.fn(),

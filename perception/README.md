@@ -1,11 +1,15 @@
 # perception
 
-Video in → Cosmos 3 Reasoner detections → events out.
+Video in → cached local object detection + hand landmarks + motion tracking → vision reasoning → events out.
 
-Samples frames (~2 fps, one every 0.5s) from a webcam, RTSP stream, or clip; sends each to
-NVIDIA's Cosmos 3 Reasoner (physical-AI VLM) via NIM with one prompt per event
-type; normalizes responses into the [shared event schema](../shared/event_schema.json);
-and POSTs them to `automation/`'s `/events` endpoint.
+Samples frames from a webcam, RTSP stream, or clip. A fast local path returns
+cached object boxes, hand regions, and generic movement fallbacks with stable
+IDs, lifecycle state, speed, direction, and trails. Browser cameras send
+MediaPipe hand landmarks to `/track`; server-side pose remains the fallback for
+RTSP, clips, and unavailable browser assets. A separate NVIDIA
+vision-language path names higher-level incidents,
+normalizes them into the [shared event schema](../shared/event_schema.json), and
+POSTs actionable incident starts to `automation/`'s `/events` endpoint.
 
 ## Run
 
@@ -18,11 +22,26 @@ pip install -r requirements.txt
 cp .env.example .env   # fill in NVIDIA_API_KEY (or use --mock)
 ```
 
-Run everything from the repo root (`companyH/`), not from `perception/`,
+YOLO is the default local object detector. RF-DETR is an optional alternative
+and is kept out of the core install:
+
+```bash
+pip install -r requirements-rfdetr.txt
+# in .env: OBJECT_DETECTOR_PROVIDER=rfdetr
+```
+
+All API requests and camera workers reuse one detector instance, so adding
+camera streams does not load another copy of the model weights.
+
+Optional backends deliberately use isolated environments. See
+[OPTIONAL_VISION_BACKENDS.md](OPTIONAL_VISION_BACKENDS.md) before installing
+tracking, SAHI, MediaPipe Python, RF-DETR, or Grounded SAM 2 dependencies.
+
+Run everything from the repo root (`Democracy/`), not from `perception/`,
 because `perception` has to be importable as a package. Keep the venv activated:
 
 ```bash
-cd ..                                   # back to companyH/ (repo root)
+cd ..                                   # back to Democracy/ (repo root)
 source perception/.venv/bin/activate    # if not already active
 
 # Offline smoke test, no API key, no camera:
@@ -36,16 +55,16 @@ python -m perception --source demo/spill.mp4 --zone zone_b
 # Live webcam:
 python -m perception --source webcam --zone zone_a
 
-# Night Owl Protect (or any visible app): capture the primary display, or only
+# Any visible camera viewer: capture the primary display, or only
 # the app's X,Y,width,height region. Run perception on macOS, not in Docker,
 # and grant the terminal Screen Recording permission when prompted.
 python -m perception --source screen --zone security_camera
 python -m perception --source "screen:120,180,1280,720" --zone security_camera
-python -m perception --source "window:Night Owl Protect CMS" --zone security_camera
+python -m perception --source "window:Camera Viewer" --zone security_camera
 # ...or crop out the app's own toolbars, keeping only the video feed. X,Y,W,H
 # are pixels in the captured window's own space (measure them off a screenshot
 # of that window — top-left origin, no need to know its on-screen position).
-python -m perception --source "window:Night Owl Protect CMS:0,80,1280,600" --zone security_camera
+python -m perception --source "window:Camera Viewer:0,80,1280,600" --zone security_camera
 
 # Detect API for the dashboard Testing page:
 python -m perception.server                 # http://localhost:8008
@@ -63,10 +82,17 @@ your `NVIDIA_API_KEY` from any working directory.
 | File | Role |
 |---|---|
 | `sampler.py` | OpenCV capture; frame skipping (files) or wall-clock gating (live); saves JPEGs to `snapshots/` |
+| `detector_factory.py` | Selects and shares the configured local detector provider |
+| `objects.py` | Local YOLO inference, device selection, and normalized per-object boxes |
+| `rfdetr_detector.py` | Lazy optional RF-DETR adapter using the same detection contract |
+| `hands.py` | Server-side pose fallback that grounds confident wrist/hand regions |
+| `live_labels.py` | Bounded per-camera asynchronous semantic cache for nonblocking live tracking |
+| `tracking.py` | Per-source temporal IDs, semantic-motion fusion, trails, observations, and incident lifecycle gating |
 | `vlm.py` | `VLMDetector` (Cosmos 3 via NIM) + `MockDetector` (offline); defensive JSON extraction that strips `<think>…</think>` |
 | `prompts.py` | One prompt per event type; all return `{detected, confidence, count, detail}` |
 | `emit.py` | Builds schema-valid events (validates via `jsonschema`), POSTs or dumps JSONL |
 | `pipeline.py` | Orchestration + `TrafficAggregator` |
+| `server.py` | Fast `/track`, semantic `/detect`, video analysis, and camera-control HTTP APIs |
 | `__main__.py` | CLI |
 | `snapshot_server.py` | Static host for saved frames |
 | `make_test_clip.py` | Synthetic clip generator for offline tests |
@@ -86,9 +112,14 @@ your `NVIDIA_API_KEY` from any working directory.
   (`--traffic-window`, default 30s), not a separate per-frame model call,
   since throughput is inherently temporal. A `foot_traffic` prompt still exists in
   `prompts.py` if you want per-frame throughput instead.
-- **Dedup:** the automation engine owns cooldown/dedup (one spill → one run).
-  `--cooldown` adds an optional perception-side debounce for standalone
-  `--dump` runs; it's off by default.
+- **Live tracking:** detections start as tentative, become visible after
+  confirmation, survive a one-second occlusion as `lost`, then end once. The
+  event feed receives `started`, `updated`, and `ended` lifecycle updates using
+  one stable key per stream and category instead of a new row per frame.
+- **Dedup:** `/track` emits observation updates on a stable observation key;
+  `/detect` emits one actionable event when an incident starts and rearms only
+  after it clears. Automation also rejects duplicate event IDs before starting
+  workflows. `--cooldown` remains available for standalone CLI runs.
 - **`--mock`** produces deterministic verdicts from a frame hash so the whole
   pipeline runs with no API key. Use it to develop against `automation/` and
   the dashboard before touching credits.

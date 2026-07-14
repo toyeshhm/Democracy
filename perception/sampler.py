@@ -53,7 +53,7 @@ def _parse_screen(source: str):
     """Parse a screen-capture source spec, or None if `source` isn't one.
 
     'screen'           -> whole primary display
-    'screen:X,Y,W,H'   -> a region (pixels), e.g. capture a Night Owl / QuickTime
+    'screen:X,Y,W,H'   -> a region (pixels), e.g. capture a camera viewer
                           live-view window and feed it to the pipeline when the
                           camera won't expose RTSP.
     """
@@ -77,7 +77,7 @@ def _parse_window(source: str):
 
     The optional ``X,Y,W,H`` crops the captured window down to a sub-rectangle
     (pixels, in the captured window's own coordinate space — same space as a
-    screenshot of that window) so chrome like Night Owl's top/bottom toolbars
+    screenshot of that window) so the application's toolbars
     can be trimmed off, leaving just the video feed.
     """
     if not source.startswith("window:"):
@@ -157,7 +157,7 @@ class _WindowCapture:
     """cv2 capture adapter for one macOS application window.
 
     ``screencapture -l`` asks WindowServer for the window surface directly, so
-    other apps can cover Night Owl without appearing in the captured frame.
+    other apps can cover it without appearing in the captured frame.
     """
 
     _FIND_WINDOW_SWIFT = r'''
@@ -223,7 +223,7 @@ if let best { print(best.id) }
                 image = image[y:y + h, x:x + w]
                 if image.size == 0:
                     return False, None
-            # Night Owl's Retina window surface is over 2K wide. The preview
+            # Retina window surfaces can be over 2K wide. The preview
             # and VLM do not benefit from that many pixels; bounding it avoids
             # repeated large JPEG encodes/transfers while preserving aspect.
             if image.shape[1] > 1280:

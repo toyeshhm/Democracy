@@ -15,12 +15,14 @@ export function LiveCameraStream({
 }) {
   const imageRef = useRef<HTMLImageElement>(null)
   const samplingRef = useRef(false)
+  const canvasRef = useRef<HTMLCanvasElement | null>(null)
   useEffect(() => {
     const timer = setInterval(() => {
       const image = imageRef.current
       if (!image?.naturalWidth || samplingRef.current) return
       samplingRef.current = true
-      const canvas = document.createElement('canvas')
+      const canvas = canvasRef.current ?? document.createElement('canvas')
+      canvasRef.current = canvas
       canvas.width = image.naturalWidth
       canvas.height = image.naturalHeight
       const context = canvas.getContext('2d')
@@ -32,8 +34,8 @@ export function LiveCameraStream({
       canvas.toBlob((blob) => {
         samplingRef.current = false
         if (blob) onFrame(blob)
-      }, 'image/jpeg', 0.85)
-    }, 500)
+      }, 'image/jpeg', 0.75)
+    }, 120)
     return () => clearInterval(timer)
   }, [cameraId, onFrame])
 
@@ -46,7 +48,7 @@ export function LiveCameraStream({
         alt="live camera preview"
         className="block max-h-72 max-w-full object-contain"
       />
-      <DetectionOverlay mediaRef={imageRef} boxes={boxes} />
+      <DetectionOverlay mediaRef={imageRef} boxes={boxes} compact />
     </div>
   )
 }

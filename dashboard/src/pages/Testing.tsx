@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import type { AppEvent, EventType, Run } from '../types'
+import type { AppEvent, EventType, Run, TrackedObject, TrackingSummary } from '../types'
 import type { Store } from '../store'
 import { SUGGESTED_EVENT_TYPES, eventMeta } from '../constants'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
@@ -11,14 +11,22 @@ import { Badge } from '@/components/ui/badge'
 import { ManualEvents } from './ManualEvents'
 import { ConfidenceBar, EventIcon } from '../components/ui-kit'
 import { LiveCameraStream } from '../components/LiveCameraStream'
-import { Upload, Check, Loader2, ShieldCheck, ShieldAlert, ExternalLink } from 'lucide-react'
+import {
+  DetectionOverlay,
+  LIVE_TRACK_DISPLAY_OPTIONS,
+  tracksToDetectionBoxes,
+  type DetectionBox,
+} from '../components/DetectionOverlay'
+import { Upload, Check, Loader2, ShieldCheck, ShieldAlert } from 'lucide-react'
 import { cn } from '@/lib/utils'
-import { api, cameraSnapshotUrl } from '../api'
+import { api, cameraSnapshotUrl, PERCEPTION_URL } from '../api'
+import {
+  detectBrowserHands,
+  type ClientHandDetection,
+} from '../vision/handLandmarker'
 
 export { LiveCameraStream } from '../components/LiveCameraStream'
 
-const PERCEPTION_URL =
-  (import.meta.env.VITE_PERCEPTION_URL as string | undefined) ?? 'http://localhost:8008'
 const TESTING_SESSION_KEY = 'democracy.testing.session.v1'
 // Client-side cap on a single /detect call. The perception service's own VLM
 // timeout is 60s (see perception/config.py VLM_TIMEOUT) — when the upstream
@@ -32,6 +40,7 @@ const DETECT_TIMEOUT_MS = 20000 // live single-frame tick: skip a slow frame, mo
 // model lands right around 20s).
 const IMAGE_DETECT_TIMEOUT_MS = 60000
 const PER_FRAME_TIMEOUT_MS = 30000
+const LOCAL_CAMERA_LOCATION = 'local_camera'
 // Live mode renders like a video result (summary + frame timeline) instead of
 // replacing a single-frame verdict every tick — that swap-to-blank-then-fill
 // on every cycle read as "it keeps reloading and never lands." The timeline
@@ -57,6 +66,8 @@ interface FrameResult {
   index: number
   t_sec: number
   thumb: string
+  objects?: GroundedObject[]
+  tracks?: TrackedObject[]
   verdicts: Verdict[]
 }
 interface SummaryRow {
@@ -70,11 +81,15 @@ interface SummaryRow {
 interface DetectResult {
   kind?: 'image' | 'video'
   model: string
-  mock: boolean
+  mock?: boolean
   mode?: string
   grounding?: boolean
   grounding_model?: string | null
   verdicts?: Verdict[] // image
+  objects?: GroundedObject[] // all YOLO objects visible in an image
+  tracks?: TrackedObject[]
+  tracking?: TrackingSummary
+  observations?: Record<string, unknown>[]
   frames?: FrameResult[] // video
   summary?: SummaryRow[] // video
   frames_analyzed?: number
@@ -104,7 +119,7 @@ function normalizeSessionDraft(input: unknown): TestingSessionDraft {
     Array.isArray(parsed.selected) && parsed.selected.every((item) => typeof item === 'string')
       ? (parsed.selected as string[])
       : [...SUGGESTED_EVENT_TYPES]
-  const zone = typeof parsed.zone === 'string' && parsed.zone ? parsed.zone : 'zone_a'
+  const zone = typeof parsed.zone === 'string' ? parsed.zone : ''
   const customType = typeof parsed.customType === 'string' ? parsed.customType : ''
   const minConf =
     typeof parsed.minConf === 'number' && Number.isFinite(parsed.minConf)
@@ -134,7 +149,7 @@ function defaultTestingSessionDraft(): TestingSessionDraft {
     discover: true,
     selected: [...SUGGESTED_EVENT_TYPES],
     customType: '',
-    zone: 'zone_a',
+    zone: '',
     minConf: 0.5,
     fileMeta: null,
   }
@@ -181,13 +196,21 @@ export function Testing({ store }: { store: Store }) {
   const [liveModelLabel, setLiveModelLabel] = useState<{ model: string; mock: boolean } | null>(null)
   const [liveBusy, setLiveBusy] = useState(false)
   const [liveError, setLiveError] = useState<string | null>(null)
+  const [liveTrackingError, setLiveTrackingError] = useState<string | null>(null)
+  const [liveBoxes, setLiveBoxes] = useState<DetectionBox[]>([])
+  const liveSessionGenerationRef = useRef(0)
   const liveFrameSeqRef = useRef(0)
   const liveStartedAtRef = useRef<number | null>(null)
-  // The MJPEG display samples into this single-slot buffer every 500ms.
+  // The MJPEG display samples into this single-slot buffer frequently.
   // Analysis consumes only the newest unprocessed frame, so a slow VLM never
   // creates an ever-growing queue or delays the live display.
   const latestMjpegFrameRef = useRef<Blob | null>(null)
   const analyzedMjpegFrameRef = useRef<Blob | null>(null)
+  const trackedMjpegFrameRef = useRef<Blob | null>(null)
+  const trackingSequenceRef = useRef(0)
+  const trackingSessionRef = useRef(
+    globalThis.crypto?.randomUUID?.() ?? `session_${Date.now().toString(36)}`,
+  )
   // Browser-camera source: uses getUserMedia (the real permission prompt)
   // instead of the perception service opening a device on its own host —
   // this is what lets a deployed visitor use their own camera.
@@ -195,14 +218,13 @@ export function Testing({ store }: { store: Store }) {
   const [browserLive, setBrowserLive] = useState(false)
   const [browserError, setBrowserError] = useState<string | null>(null)
   const videoRef = useRef<HTMLVideoElement>(null)
+  const trackingCanvasRef = useRef<HTMLCanvasElement | null>(null)
   const mountedRef = useRef(true)
   useEffect(() => () => { mountedRef.current = false }, [])
   const [dragging, setDragging] = useState(false)
   const inputRef = useRef<HTMLInputElement>(null)
-  // Run IDs the most recent upload kicked off in the automation engine. The
-  // Testing tab uses these to show the agent working live (status + the H
-  // Company agent_view_url) without leaving this page for the Runs tab.
-  const [agentRunIds, setAgentRunIds] = useState<string[]>([])
+  // Run IDs the most recent upload kicked off in the automation engine.
+  const [workflowRunIds, setWorkflowRunIds] = useState<string[]>([])
   const file = store.testingFile
   const liveCameras = useMemo(
     () =>
@@ -255,6 +277,7 @@ export function Testing({ store }: { store: Store }) {
   // Starting a live session (either source) begins a fresh timeline (revoking
   // any thumbnail object URLs from the previous session so they don't leak).
   useEffect(() => {
+    liveSessionGenerationRef.current += 1
     if (!liveStreaming && !browserLive) return
     setLiveFrames((prev) => {
       prev.forEach((f) => URL.revokeObjectURL(f.thumb))
@@ -263,10 +286,16 @@ export function Testing({ store }: { store: Store }) {
     setLiveEvents([])
     setLiveModelLabel(null)
     setLiveError(null)
+    setLiveTrackingError(null)
+    setLiveBoxes([])
     liveFrameSeqRef.current = 0
     liveStartedAtRef.current = Date.now()
     latestMjpegFrameRef.current = null
     analyzedMjpegFrameRef.current = null
+    trackedMjpegFrameRef.current = null
+    trackingSequenceRef.current = 0
+    trackingSessionRef.current =
+      globalThis.crypto?.randomUUID?.() ?? `session_${Date.now().toString(36)}`
   }, [liveStreaming, browserLive, selectedCam?.id])
 
   const receiveMjpegFrame = useCallback((blob: Blob) => {
@@ -313,18 +342,33 @@ export function Testing({ store }: { store: Store }) {
 
   // Draws the current video frame to an offscreen canvas and encodes it as a
   // JPEG — the browser-camera equivalent of fetching a perception snapshot.
-  const captureBrowserFrame = useCallback(async (): Promise<{ file: File; blob: Blob } | null> => {
+  const captureBrowserFrame = useCallback(async (
+    tracking = false,
+  ): Promise<{ file: File; blob: Blob } | null> => {
     const video = videoRef.current
     if (!video || video.readyState < 2 || !video.videoWidth) return null
-    const canvas = document.createElement('canvas')
-    canvas.width = video.videoWidth
-    canvas.height = video.videoHeight
+    const canvas = tracking
+      ? (trackingCanvasRef.current ?? document.createElement('canvas'))
+      : document.createElement('canvas')
+    if (tracking) trackingCanvasRef.current = canvas
+    const scale = tracking ? Math.min(1, 640 / video.videoWidth) : 1
+    canvas.width = Math.max(1, Math.round(video.videoWidth * scale))
+    canvas.height = Math.max(1, Math.round(video.videoHeight * scale))
     const ctx = canvas.getContext('2d')
     if (!ctx) return null
-    ctx.drawImage(video, 0, 0)
-    const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, 'image/jpeg', 0.85))
+    ctx.drawImage(video, 0, 0, canvas.width, canvas.height)
+    const blob = await new Promise<Blob | null>((resolve) =>
+      canvas.toBlob(resolve, 'image/jpeg', tracking ? 0.65 : 0.85),
+    )
     if (!blob) return null
-    return { file: new File([blob], 'browser-camera-frame.jpg', { type: 'image/jpeg' }), blob }
+    return {
+      file: new File(
+        [blob],
+        tracking ? 'browser-tracking-frame.jpg' : 'browser-camera-frame.jpg',
+        { type: 'image/jpeg' },
+      ),
+      blob,
+    }
   }, [])
 
   // Revoke any remaining thumbnail object URLs when the page unmounts.
@@ -405,8 +449,13 @@ export function Testing({ store }: { store: Store }) {
     return { fps: Number(fps.toFixed(2)), maxFrames }
   }, [isVideo, videoDuration])
 
-  const canRunFromUpload = !!file && (discover || selected.length > 0)
-  const canRunFromCamera = !!cameraId && (discover || selected.length > 0)
+  const canRunFromUpload = !!file && !!zone.trim() && (discover || selected.length > 0)
+  const canRunFromCamera = !!cameraId && !!zone.trim() && (discover || selected.length > 0)
+
+  useEffect(() => {
+    const camera = store.cameras.find((candidate) => candidate.id === cameraId)
+    if (camera) setZone(camera.zone)
+  }, [cameraId, store.cameras])
   const refreshRuns = useCallback(async () => {
     if (!api.configured()) return
     await store.refreshRuns()
@@ -450,18 +499,69 @@ export function Testing({ store }: { store: Store }) {
     },
     [refreshRuns, store],
   )
+
+  const runLiveTrackingTick = useCallback(
+    async (
+      activeFile: File,
+      location: string,
+      sourceId: string,
+      clientDetections: ClientHandDetection[] = [],
+    ) => {
+      if (!PERCEPTION_URL) return
+      const generation = liveSessionGenerationRef.current
+      const fd = new FormData()
+      fd.append('file', activeFile)
+      fd.append('zone', location)
+      fd.append('source_id', `${sourceId}:${trackingSessionRef.current}`)
+      fd.append('frame_seq', String(++trackingSequenceRef.current))
+      if (clientDetections.length) {
+        fd.append('client_detections', JSON.stringify(clientDetections))
+      }
+      const res = await fetch(`${PERCEPTION_URL}/track`, {
+        method: 'POST',
+        body: fd,
+        signal: AbortSignal.timeout(10000),
+      })
+      if (!res.ok) {
+        const body = await res.text()
+        throw new Error(`track API returned ${res.status}: ${body.slice(0, 200)}`)
+      }
+      const payload = (await res.json()) as DetectResult
+      if (generation !== liveSessionGenerationRef.current) return
+      if (payload.tracking?.stale_frame) return
+      const tracks = payload.tracks ?? []
+      setLiveBoxes(tracksToDetectionBoxes(tracks, LIVE_TRACK_DISPLAY_OPTIONS))
+      const observations = parseResultEvents(payload.observations ?? [])
+      if (observations.length) {
+        store.ingestObservations(observations)
+      }
+      setLiveTrackingError(null)
+    },
+    [store],
+  )
+
   // One live-mode tick: analyzes a single grabbed frame and appends it to the
   // timeline, rather than replacing a single result the way `run()` does for
   // uploads/manual grabs. Deliberately doesn't touch store.testingResult/
   // testingRun — those stay owned by the manual flow.
   const runLiveAnalysisTick = useCallback(
-    async (activeFile: File, blob: Blob) => {
+    async (
+      activeFile: File,
+      blob: Blob,
+      location: string,
+      sourceId: string,
+      publishEvents: boolean,
+    ) => {
+      const generation = liveSessionGenerationRef.current
       setLiveBusy(true)
       try {
+        if (!PERCEPTION_URL) throw new Error('VITE_PERCEPTION_URL is not configured')
         const fd = new FormData()
         fd.append('file', activeFile)
         fd.append('events', discover ? '' : selected.join(','))
-        fd.append('zone', zone)
+        fd.append('zone', location)
+        fd.append('source_id', `${sourceId}:${trackingSessionRef.current}`)
+        fd.append('update_tracking', 'false')
         fd.append('min_confidence', String(minConf))
         const res = await fetch(`${PERCEPTION_URL}/detect`, {
           method: 'POST',
@@ -473,8 +573,9 @@ export function Testing({ store }: { store: Store }) {
           throw new Error(`detect API returned ${res.status}: ${body.slice(0, 200)}`)
         }
         const payload = (await res.json()) as DetectResult
+        if (generation !== liveSessionGenerationRef.current) return
         const events = parseResultEvents(payload.events ?? [])
-        setLiveModelLabel({ model: payload.model, mock: payload.mock })
+        setLiveModelLabel({ model: payload.model, mock: Boolean(payload.mock) })
         setLiveError(null)
 
         const startedAt = liveStartedAtRef.current ?? Date.now()
@@ -482,14 +583,22 @@ export function Testing({ store }: { store: Store }) {
           index: liveFrameSeqRef.current++,
           t_sec: Math.round((Date.now() - startedAt) / 1000),
           thumb: URL.createObjectURL(blob),
+          objects: payload.objects ?? [],
           verdicts: payload.verdicts ?? [],
         }
-        setLiveFrames((prev) => [...prev, frame])
+        setLiveFrames((prev) => {
+          const next = [...prev, frame]
+          if (next.length <= 60) return next
+          next[0].thumb && URL.revokeObjectURL(next[0].thumb)
+          return next.slice(-60)
+        })
 
         if (events.length) {
-          setLiveEvents((prev) => [...(payload.events ?? []), ...prev].slice(0, 50))
-          store.ingestEvents(events)
-          if (api.configured()) {
+          if (publishEvents) {
+            setLiveEvents((prev) => [...(payload.events ?? []), ...prev].slice(0, 50))
+          }
+          if (publishEvents) store.ingestEvents(events)
+          if (publishEvents && api.configured()) {
             // Fire-and-forget: live mode shouldn't block the next tick on
             // automation's run bookkeeping the way the manual flow does.
             events.forEach((event) => {
@@ -510,10 +619,10 @@ export function Testing({ store }: { store: Store }) {
             : `Live analysis failed: ${e instanceof Error ? e.message : String(e)}`,
         )
       } finally {
-        setLiveBusy(false)
+        if (generation === liveSessionGenerationRef.current) setLiveBusy(false)
       }
     },
-    [discover, selected, zone, minConf, store],
+    [discover, selected, minConf, store],
   )
 
   const runFromCamera = useCallback(async () => {
@@ -537,7 +646,13 @@ export function Testing({ store }: { store: Store }) {
           `camera-${selectedCam.id}-mjpeg-frame.jpg`,
           { type: blob.type || 'image/jpeg' },
         )
-        await runLiveAnalysisTick(snap, blob)
+        await runLiveAnalysisTick(
+          snap,
+          blob,
+          selectedCam.zone,
+          selectedCam.id,
+          false,
+        )
         return
       }
 
@@ -609,6 +724,76 @@ export function Testing({ store }: { store: Store }) {
     runLiveAnalysisTickRef.current = runLiveAnalysisTick
   }, [runLiveAnalysisTick])
 
+  const runLiveTrackingTickRef = useRef(runLiveTrackingTick)
+  useEffect(() => {
+    runLiveTrackingTickRef.current = runLiveTrackingTick
+  }, [runLiveTrackingTick])
+
+  // Local YOLO/motion tracking runs independently from remote VLM analysis so
+  // boxes and trails keep up with the current preview frame.
+  useEffect(() => {
+    if (!liveStreaming || !selectedCam) return
+    let cancelled = false
+    ;(async () => {
+      while (!cancelled) {
+        const blob = latestMjpegFrameRef.current
+        if (!blob || blob === trackedMjpegFrameRef.current) {
+          await new Promise((resolve) => setTimeout(resolve, 40))
+          continue
+        }
+        trackedMjpegFrameRef.current = blob
+        try {
+          await runLiveTrackingTickRef.current(
+            new File([blob], `camera-${selectedCam.id}-tracking-frame.jpg`, {
+              type: blob.type || 'image/jpeg',
+            }),
+            selectedCam.zone,
+            selectedCam.id,
+          )
+        } catch (trackingError) {
+          if (!cancelled) {
+            setLiveTrackingError(
+              `Live tracking failed: ${trackingError instanceof Error ? trackingError.message : String(trackingError)}`,
+            )
+          }
+        }
+      }
+    })()
+    return () => { cancelled = true }
+  }, [liveStreaming, selectedCam])
+
+  useEffect(() => {
+    if (!browserLive || !browserStream) return
+    let cancelled = false
+    ;(async () => {
+      while (!cancelled) {
+        const clientHands = videoRef.current
+          ? await detectBrowserHands(videoRef.current)
+          : []
+        const captured = await captureBrowserFrame(true)
+        if (cancelled) break
+        if (captured) {
+          try {
+            await runLiveTrackingTickRef.current(
+              captured.file,
+              zone.trim() || LOCAL_CAMERA_LOCATION,
+              'browser',
+              clientHands,
+            )
+          } catch (trackingError) {
+            if (!cancelled) {
+              setLiveTrackingError(
+                `Live tracking failed: ${trackingError instanceof Error ? trackingError.message : String(trackingError)}`,
+              )
+            }
+          }
+        }
+        await new Promise((resolve) => setTimeout(resolve, captured ? 40 : 60))
+      }
+    })()
+    return () => { cancelled = true }
+  }, [browserLive, browserStream, captureBrowserFrame, zone])
+
   // Same back-to-back pacing as the perception-camera loop above, but
   // capturing frames from the browser's own camera via canvas instead of
   // fetching a snapshot from the perception service.
@@ -620,7 +805,13 @@ export function Testing({ store }: { store: Store }) {
         const captured = await captureBrowserFrame()
         if (cancelled) break
         if (captured) {
-          await runLiveAnalysisTickRef.current(captured.file, captured.blob)
+          await runLiveAnalysisTickRef.current(
+            captured.file,
+            captured.blob,
+            zone.trim() || LOCAL_CAMERA_LOCATION,
+            'browser',
+            true,
+          )
         } else {
           // Video element not ready for its first frame yet — brief wait.
           await new Promise((resolve) => setTimeout(resolve, 100))
@@ -630,7 +821,7 @@ export function Testing({ store }: { store: Store }) {
     return () => {
       cancelled = true
     }
-  }, [browserLive, browserStream, captureBrowserFrame])
+  }, [browserLive, browserStream, captureBrowserFrame, zone])
 
   async function run(inputFile?: File) {
     const activeFile = inputFile ?? file
@@ -651,9 +842,10 @@ export function Testing({ store }: { store: Store }) {
     let uploadTimeoutMs = IMAGE_DETECT_TIMEOUT_MS
     store.setTestingError(null)
     store.setTestingResult(null)
-    setAgentRunIds([])
+    setWorkflowRunIds([])
 
     try {
+      if (!PERCEPTION_URL) throw new Error('VITE_PERCEPTION_URL is not configured')
       const fd = new FormData()
       fd.append('file', activeFile)
       // Empty `events` → open-ended discovery on the server.
@@ -679,6 +871,8 @@ export function Testing({ store }: { store: Store }) {
       const payload = (await res.json()) as DetectResult
       latestPayload = { ...payload } as Record<string, unknown>
       events = parseResultEvents(payload.events ?? [])
+      const observations = parseResultEvents(payload.observations ?? [])
+      if (observations.length) store.ingestObservations(observations)
       store.setTestingResult(payload)
 
       if (events.length) {
@@ -709,8 +903,8 @@ export function Testing({ store }: { store: Store }) {
           if (postError) store.setTestingError(postError)
           // Surface the agent working live in this tab. The H agent runs far
           // longer than waitForRunCompletion's window, so hand the run IDs to
-          // the AgentActivity panel, which polls them to completion on its own.
-          if (runIds.length) setAgentRunIds([...runIds])
+          // the WorkflowActivity panel, which polls them to completion on its own.
+          if (runIds.length) setWorkflowRunIds([...runIds])
           await Promise.all([waitForRunCompletion(runIds), refreshRuns()])
         }
       }
@@ -781,15 +975,22 @@ export function Testing({ store }: { store: Store }) {
             }}
           >
             {browserStream ? (
-              <video
-                ref={videoRef}
-                autoPlay
-                muted
-                playsInline
-                className="max-h-72 w-full object-contain"
-              />
+              <div className="relative mx-auto flex w-fit max-w-full justify-center overflow-hidden rounded-md">
+                <video
+                  ref={videoRef}
+                  autoPlay
+                  muted
+                  playsInline
+                  className="block max-h-72 max-w-full object-contain"
+                />
+                <DetectionOverlay mediaRef={videoRef} boxes={liveBoxes} compact />
+              </div>
             ) : liveStreaming && selectedCam ? (
-              <LiveCameraStream cameraId={selectedCam.id} onFrame={receiveMjpegFrame} />
+              <LiveCameraStream
+                cameraId={selectedCam.id}
+                onFrame={receiveMjpegFrame}
+                boxes={liveBoxes}
+              />
             ) : preview && isVideo ? (
               <VideoWithBoxes
                 src={preview}
@@ -797,7 +998,14 @@ export function Testing({ store }: { store: Store }) {
                 onLoadedMetadata={(d) => setVideoDuration(d)}
               />
             ) : preview ? (
-              <img src={preview} alt="upload preview" className="max-h-72 w-full object-contain" />
+              <ImageWithBoxes
+                src={preview}
+                boxes={
+                  result?.tracks?.length
+                    ? tracksToDetectionBoxes(result.tracks)
+                    : toDetectionBoxes(result?.objects ?? [])
+                }
+              />
             ) : fileMeta ? (
               <div className="flex flex-col items-center gap-2 p-8 text-center text-xs text-muted-foreground">
                 <Upload className="size-7" />
@@ -839,6 +1047,15 @@ export function Testing({ store }: { store: Store }) {
               </Button>
             </div>
           )}
+
+          <div className="flex flex-col gap-1.5">
+            <Label>Location identifier</Label>
+            <Input
+              value={zone}
+              onChange={(event) => setZone(event.target.value)}
+              placeholder="Required for uploads; local camera is automatic"
+            />
+          </div>
 
           {liveCameras.length > 0 && (
             <div className="flex flex-col gap-2 rounded-lg border border-border/60 p-3">
@@ -970,6 +1187,11 @@ export function Testing({ store }: { store: Store }) {
                   {liveError}
                 </div>
               )}
+              {liveTrackingError && (
+                <div className="mb-3 whitespace-pre-wrap rounded-lg border border-destructive/40 bg-destructive/10 p-3 text-xs text-destructive">
+                  {liveTrackingError}
+                </div>
+              )}
               {!liveResult && (
                 <div className="flex items-center gap-2 py-6 text-sm text-muted-foreground">
                   <Loader2 className="size-4 animate-spin" /> waiting for the first frame…
@@ -1071,7 +1293,7 @@ export function Testing({ store }: { store: Store }) {
             </div>
           )}
 
-              {agentRunIds.length > 0 && <AgentActivity runIds={agentRunIds} />}
+              {workflowRunIds.length > 0 && <WorkflowActivity runIds={workflowRunIds} />}
             </>
           )}
         </CardContent>
@@ -1083,12 +1305,8 @@ export function Testing({ store }: { store: Store }) {
   )
 }
 
-// Watch the automation runs the current upload started — live, without leaving
-// the Testing tab. Polls each run to completion (the H agent can take a couple
-// minutes, well past the run() flow's short wait) and, for any h_agent step,
-// surfaces the H Company agent_view_url both as a link and an embedded iframe
-// so you literally see the agent's browser working.
-function AgentActivity({ runIds }: { runIds: string[] }) {
+// Watch the workflow runs the current upload started without leaving Testing.
+function WorkflowActivity({ runIds }: { runIds: string[] }) {
   const [runs, setRuns] = useState<Run[]>([])
 
   useEffect(() => {
@@ -1096,8 +1314,7 @@ function AgentActivity({ runIds }: { runIds: string[] }) {
     let cancelled = false
     let timer: ReturnType<typeof setTimeout> | undefined
     const startedAt = Date.now()
-    // Cap polling at ~4 min: longer than a typical hosted agent session, short
-    // enough that a stuck run doesn't poll forever.
+    // Cap polling so a stuck workflow does not poll forever.
     const maxMs = 240_000
 
     const tick = async () => {
@@ -1129,26 +1346,22 @@ function AgentActivity({ runIds }: { runIds: string[] }) {
   if (!runs.length) {
     return (
       <div className="mt-5 flex items-center gap-2 rounded-lg border border-border/60 p-3 text-sm text-muted-foreground">
-        <Loader2 className="size-4 animate-spin" /> Starting agent…
+        <Loader2 className="size-4 animate-spin" /> Starting workflow…
       </div>
     )
   }
 
   return (
     <div className="mt-5 flex flex-col gap-3">
-      <div className="text-sm font-semibold">Agent activity</div>
+      <div className="text-sm font-semibold">Workflow activity</div>
       {runs.map((run) => (
-        <AgentRunCard key={run.id} run={run} />
+        <WorkflowRunCard key={run.id} run={run} />
       ))}
     </div>
   )
 }
 
-function AgentRunCard({ run }: { run: Run }) {
-  const viewUrl = run.steps
-    .map((s) => (s.output?.agent_view_url as string) || (s.output?.replay_url as string))
-    .find((u): u is string => !!u)
-
+function WorkflowRunCard({ run }: { run: Run }) {
   return (
     <div className="flex flex-col gap-3 rounded-lg border border-border/60 p-3">
       <div className="flex items-center justify-between gap-2">
@@ -1203,36 +1416,6 @@ function AgentRunCard({ run }: { run: Run }) {
         ))}
       </div>
 
-      {/* Live agent view. H Company's session page sends X-Frame-Options: DENY
-          / frame-ancestors 'none', so it can't be embedded in an iframe — we
-          open it in a new tab. This is the "watch the agent work" money-shot. */}
-      {viewUrl ? (
-        <a
-          href={viewUrl}
-          target="_blank"
-          rel="noreferrer"
-          className={cn(
-            'inline-flex items-center justify-center gap-2 rounded-lg border px-3 py-2 text-sm font-medium transition-colors',
-            run.status === 'running'
-              ? 'border-primary/50 bg-primary/10 text-primary hover:bg-primary/15'
-              : 'border-border/60 text-foreground hover:bg-muted/60',
-          )}
-        >
-          {run.status === 'running' ? (
-            <>
-              <Loader2 className="size-4 animate-spin" /> Watch the agent live
-            </>
-          ) : (
-            <>
-              <ExternalLink className="size-4" /> View agent session replay
-            </>
-          )}
-        </a>
-      ) : run.status === 'running' ? (
-        <div className="flex items-center gap-2 text-xs text-muted-foreground">
-          <Loader2 className="size-3.5 animate-spin" /> Spinning up the agent's browser…
-        </div>
-      ) : null}
     </div>
   )
 }
@@ -1328,6 +1511,49 @@ function GroundingNote({
   )
 }
 
+function frameObjects(frame: FrameResult): GroundedObject[] {
+  if (frame.tracks?.length) {
+    return frame.tracks.map((track) => ({
+      phrase: `${track.source === 'motion' ? 'movement' : track.label} ${track.track_id}`,
+      confidence: track.confidence,
+      boxes: [track.box],
+    }))
+  }
+  return frame.objects?.length
+    ? frame.objects
+    : frame.verdicts.flatMap((verdict) => verdict.objects ?? [])
+}
+
+function toDetectionBoxes(objects: GroundedObject[]): DetectionBox[] {
+  return objects.flatMap((object) =>
+    (object.boxes ?? []).flatMap((raw) => {
+      if (raw.length !== 4 || !raw.every(Number.isFinite)) return []
+      const [x1, y1, x2, y2] = raw.map((value) => Math.min(1, Math.max(0, value)))
+      if (x2 <= x1 || y2 <= y1) return []
+      return [{
+        box: [x1, y1, x2, y2] as [number, number, number, number],
+        label: object.phrase,
+        confidence: Math.min(1, Math.max(0, object.confidence)),
+      }]
+    }),
+  )
+}
+
+function ImageWithBoxes({ src, boxes }: { src: string; boxes: DetectionBox[] }) {
+  const imageRef = useRef<HTMLImageElement>(null)
+  return (
+    <div className="relative mx-auto flex w-fit max-w-full justify-center overflow-hidden rounded-md">
+      <img
+        ref={imageRef}
+        src={src}
+        alt="upload preview"
+        className="block max-h-72 max-w-full object-contain"
+      />
+      <DetectionOverlay mediaRef={imageRef} boxes={boxes} />
+    </div>
+  )
+}
+
 // A sampled frame with the object detector's bounding boxes overlaid. Boxes are
 // normalized [x1,y1,x2,y2] in 0..1. We render the image with object-contain (not
 // cover) so no part is cropped and the normalized coords line up exactly with
@@ -1337,16 +1563,20 @@ function FrameThumb({
   thumb,
   index,
   verdicts,
+  objects,
   size = 'thumb',
 }: {
   thumb: string
   index: number
   verdicts: Verdict[]
+  objects?: GroundedObject[]
   size?: 'thumb' | 'large'
 }) {
   const boxes: { x: number; y: number; w: number; h: number; label: string }[] = []
-  for (const v of verdicts) {
-    for (const o of v.objects ?? []) {
+  const visibleObjects = objects?.length
+    ? objects
+    : verdicts.flatMap((verdict) => verdict.objects ?? [])
+  for (const o of visibleObjects) {
       for (const b of o.boxes ?? []) {
         if (b.length === 4) {
           const [x1, y1, x2, y2] = b
@@ -1358,7 +1588,6 @@ function FrameThumb({
             label: o.phrase,
           })
         }
-      }
     }
   }
   const large = size === 'large'
@@ -1431,31 +1660,12 @@ function VideoWithBoxes({
 }) {
   const videoRef = useRef<HTMLVideoElement>(null)
   const [t, setT] = useState(0)
-  // Rendered video rect inside the element (accounts for object-contain bars).
-  const [rect, setRect] = useState<{ left: number; top: number; w: number; h: number } | null>(null)
-
-  const computeRect = useCallback(() => {
-    const v = videoRef.current
-    if (!v || !v.videoWidth || !v.videoHeight) return
-    const cw = v.clientWidth
-    const ch = v.clientHeight
-    const scale = Math.min(cw / v.videoWidth, ch / v.videoHeight)
-    const w = v.videoWidth * scale
-    const h = v.videoHeight * scale
-    setRect({ left: (cw - w) / 2, top: (ch - h) / 2, w, h })
-  }, [])
-
-  useEffect(() => {
-    const onResize = () => computeRect()
-    window.addEventListener('resize', onResize)
-    return () => window.removeEventListener('resize', onResize)
-  }, [computeRect])
 
   // Sorted analyzed frames with at least one box.
   const boxedFrames = useMemo(
     () =>
       frames
-        .filter((f) => f.verdicts.some((v) => (v.objects ?? []).some((o) => (o.boxes ?? []).length)))
+        .filter((f) => frameObjects(f).some((o) => (o.boxes ?? []).length))
         .sort((a, b) => a.t_sec - b.t_sec),
     [frames],
   )
@@ -1476,20 +1686,12 @@ function VideoWithBoxes({
     return bestD <= 1.2 ? best : null
   }, [boxedFrames, t])
 
-  const boxes = useMemo(() => {
-    const out: { x: number; y: number; w: number; h: number; label: string }[] = []
-    for (const v of active?.verdicts ?? []) {
-      for (const o of v.objects ?? []) {
-        for (const b of o.boxes ?? []) {
-          if (b.length === 4) {
-            const [x1, y1, x2, y2] = b
-            out.push({ x: x1, y: y1, w: x2 - x1, h: y2 - y1, label: o.phrase })
-          }
-        }
-      }
-    }
-    return out
-  }, [active])
+  const boxes = useMemo(
+    () => active?.tracks?.length
+      ? tracksToDetectionBoxes(active.tracks)
+      : toDetectionBoxes(active ? frameObjects(active) : []),
+    [active],
+  )
 
   return (
     <div className="relative max-h-72 w-full">
@@ -1500,47 +1702,10 @@ function VideoWithBoxes({
         className="max-h-72 w-full object-contain"
         onLoadedMetadata={(e) => {
           onLoadedMetadata?.(e.currentTarget.duration)
-          computeRect()
         }}
         onTimeUpdate={(e) => setT(e.currentTarget.currentTime)}
       />
-      {rect && boxes.length > 0 && (
-        <div
-          className="pointer-events-none absolute"
-          style={{ left: rect.left, top: rect.top, width: rect.w, height: rect.h }}
-        >
-          <svg
-            className="h-full w-full"
-            viewBox="0 0 100 100"
-            preserveAspectRatio="none"
-            aria-hidden="true"
-          >
-            {boxes.map((b, i) => (
-              <g key={i}>
-                <rect
-                  x={b.x * 100}
-                  y={b.y * 100}
-                  width={b.w * 100}
-                  height={b.h * 100}
-                  fill="none"
-                  stroke="#c1440e"
-                  strokeWidth={2}
-                  vectorEffect="non-scaling-stroke"
-                />
-                <text
-                  x={b.x * 100 + 0.5}
-                  y={Math.max(b.y * 100 - 1, 3)}
-                  fill="#c1440e"
-                  fontSize={4}
-                  fontWeight={700}
-                >
-                  {b.label}
-                </text>
-              </g>
-            ))}
-          </svg>
-        </div>
-      )}
+      <DetectionOverlay mediaRef={videoRef} boxes={boxes} />
     </div>
   )
 }
@@ -1608,7 +1773,12 @@ function VideoResults({ r, minConf }: { r: DetectResult; minConf: number }) {
             )
             return (
               <div key={f.index} className="w-24 shrink-0">
-                <FrameThumb thumb={f.thumb} index={f.index} verdicts={f.verdicts} />
+                <FrameThumb
+                  thumb={f.thumb}
+                  index={f.index}
+                  verdicts={f.verdicts}
+                  objects={frameObjects(f)}
+                />
                 <div className="mt-1 text-center text-xs text-muted-foreground tabular-nums">
                   {f.t_sec}s
                 </div>
@@ -1648,7 +1818,7 @@ function DetectionsGallery({
   groundingModel?: string | null
 }) {
   const withBoxes = frames.filter((f) =>
-    f.verdicts.some((v) => (v.objects ?? []).some((o) => (o.boxes ?? []).length > 0)),
+    frameObjects(f).some((o) => (o.boxes ?? []).length > 0),
   )
   if (withBoxes.length === 0) return null
   return (
@@ -1665,12 +1835,18 @@ function DetectionsGallery({
         {withBoxes.map((f) => {
           const labels = Array.from(
             new Set(
-              f.verdicts.flatMap((v) => (v.objects ?? []).map((o) => o.phrase)),
+              frameObjects(f).map((o) => o.phrase),
             ),
           )
           return (
             <div key={f.index} className="flex flex-col gap-1">
-              <FrameThumb thumb={f.thumb} index={f.index} verdicts={f.verdicts} size="large" />
+              <FrameThumb
+                thumb={f.thumb}
+                index={f.index}
+                verdicts={f.verdicts}
+                objects={frameObjects(f)}
+                size="large"
+              />
               <div className="flex flex-wrap items-center gap-1 text-xs text-muted-foreground">
                 <span className="tabular-nums">{f.t_sec}s</span>
                 {labels.map((l) => (

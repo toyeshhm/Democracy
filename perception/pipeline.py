@@ -18,9 +18,9 @@ from datetime import datetime
 from . import emit as emit_mod
 from . import fusion as fusion_mod
 from . import grounding as grounding_mod
-from . import objects as objects_mod
 from . import sampler as sampler_mod
 from . import vlm as vlm_mod
+from .detector_factory import DetectorProvider
 from shared.event_normalization import is_supported_finding
 
 
@@ -56,17 +56,21 @@ class TrafficAggregator:
         return result
 
 
-def run(cfg, args) -> int:
+def run(cfg, args, detector_provider: DetectorProvider | None = None) -> int:
     detector = vlm_mod.build_detector(cfg, mock=args.mock)
-    # Select the grounding backend the same way the detect server does: local
-    # YOLO is the working path; NVIDIA's hosted DINO is a deprecated fallback.
-    # Grounding is a no-op in --mock mode (no frames worth detecting on).
+    should_stop = getattr(args, "should_stop", None)
+
+    def stopping() -> bool:
+        return bool(callable(should_stop) and should_stop())
+
+    # Grounding is a no-op in --mock mode (no real frames worth detecting on).
     if args.mock:
         grounder = grounding_mod.GroundingDetector(cfg)  # disabled without a key
-    elif cfg.grounding_backend == "yolo":
-        grounder = objects_mod.YoloDetector(cfg)
+        object_provider_name = "mock"
     else:
-        grounder = grounding_mod.GroundingDetector(cfg)
+        provider = detector_provider or DetectorProvider(cfg)
+        grounder = provider.object_detector
+        object_provider_name = provider.provider_name
     emitter = emit_mod.Emitter(
         automation_url=None if args.dump else args.automation_url,
         dump_path=args.dump,
@@ -91,8 +95,7 @@ def run(cfg, args) -> int:
     )
     ground_line = ""
     if getattr(grounder, "enabled", False) and not args.mock:
-        backend = "yolo" if cfg.grounding_backend == "yolo" else "dino"
-        ground_line = f" +grounding({backend})"
+        ground_line = f" +object-detector({object_provider_name})"
     print(
         f"perception: source={args.source} zone={args.zone} fps={args.fps} "
         f"mode={mode} {model_line}{ground_line}\n            {sink}",
@@ -122,6 +125,8 @@ def run(cfg, args) -> int:
             save=not args.no_save,
             should_stop=getattr(args, "should_stop", None),
         ):
+            if stopping():
+                break
             n_frames += 1
 
             if discovery:
@@ -130,9 +135,13 @@ def run(cfg, args) -> int:
                 except Exception as e:  # never let one bad call kill the loop
                     print(f"  ! discover() failed: {e}", file=sys.stderr)
                     findings = []
+                if stopping():
+                    break
                 # Confirm/deny each finding with the fast object detector before
                 # thresholding, so grounding can rescue or kill a borderline call.
                 fusion_mod.ground_verdicts(grounder, frame.image, findings)
+                if stopping():
+                    break
                 for verdict in findings:
                     if not is_supported_finding(
                         verdict.event_type, verdict.grounded, None,
@@ -148,8 +157,12 @@ def run(cfg, args) -> int:
                         snapshot_base_url=cfg.snapshot_base_url if not args.no_save else None,
                         model=discover_tag,
                     )
+                    if stopping():
+                        break
                     emitter.emit(event)
                     _log_event(event, verdict)
+                if stopping():
+                    break
                 continue
 
             for event_type in per_frame:
@@ -157,7 +170,11 @@ def run(cfg, args) -> int:
                     verdict = detector.detect(frame.image, event_type)
                 except Exception as e:  # never let one bad call kill the loop
                     print(f"  ! detect({event_type}) failed: {e}", file=sys.stderr)
+                    if stopping():
+                        break
                     continue
+                if stopping():
+                    break
 
                 if event_type == "person_count" and traffic:
                     traffic.add(verdict.count or 0)
@@ -168,6 +185,8 @@ def run(cfg, args) -> int:
                 # vlm_confidence / grounded / objects breakdown either way.
                 if verdict.detected:
                     fusion_mod.ground_verdicts(grounder, frame.image, [verdict])
+                    if stopping():
+                        break
 
                 if verdict.detected and verdict.confidence >= args.min_confidence:
                     if not cooled_down(event_type, frame.timestamp):
@@ -177,9 +196,13 @@ def run(cfg, args) -> int:
                         snapshot_base_url=cfg.snapshot_base_url if not args.no_save else None,
                         model=model_tag,
                     )
+                    if stopping():
+                        break
                     emitter.emit(event)
                     _log_event(event, verdict)
 
+            if stopping():
+                break
             if traffic and traffic.due():
                 agg = traffic.flush()
                 if agg and cooled_down("foot_traffic", frame.timestamp):
@@ -190,6 +213,8 @@ def run(cfg, args) -> int:
                         model=model_tag,
                     )
                     event.setdefault("payload", {}).update(agg)
+                    if stopping():
+                        break
                     emitter.emit(event)
                     _log_event(event, verdict)
     except KeyboardInterrupt:

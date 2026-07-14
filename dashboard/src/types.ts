@@ -94,7 +94,6 @@ export type IntegrationCategory =
   | 'agent'
   | 'storage'
   | 'messaging'
-  | 'voice'
   | 'custom'
 
 export type IntegrationStatus = 'connected' | 'disconnected'
@@ -117,7 +116,58 @@ export interface AppEvent {
   confidence: number
   location: string
   snapshot_url?: string
-  payload?: Record<string, unknown>
+  payload?: EventPayload
+}
+
+export type ObservationPhase = 'started' | 'updated' | 'ended'
+
+export interface EventPayload extends Record<string, unknown> {
+  observation_only?: boolean
+  observation_key?: string
+  stream_id?: string
+  phase?: ObservationPhase
+  first_seen_at?: string
+  last_seen_at?: string
+  count?: number
+  labels?: Record<string, number>
+  track_ids?: string[]
+  detail?: string
+}
+
+export type TrackKind = 'semantic' | 'hand' | 'motion'
+export type TrackState = 'tentative' | 'confirmed' | 'lost'
+
+export interface TrackedObject {
+  track_id: string
+  label: string
+  confidence: number
+  box: [number, number, number, number]
+  /**
+   * Provider-neutral purpose of this track. New perception responses should
+   * populate this field; the dashboard still derives it from legacy `source`
+   * values when it is absent.
+   */
+  kind?: TrackKind
+  /** Detector/tracker implementation, e.g. rfdetr, mediapipe, or bytetrack. */
+  provider?: string
+  /** Lifecycle supplied by the tracker. Missing means confirmed for legacy responses. */
+  state?: TrackState
+  /** Legacy provider/source field kept while older perception servers are supported. */
+  source?: string
+  moving: boolean
+  speed: number
+  direction: string
+  age_frames?: number
+  missed_frames?: number
+  trail?: Array<[number, number]>
+}
+
+export interface TrackingSummary {
+  active_tracks: number
+  moving_tracks: number
+  motion_regions: number
+  labels: string[]
+  stale_frame?: boolean
 }
 
 export interface Automation {
@@ -142,7 +192,7 @@ export interface ActivityItem {
 
 // --- Backend contracts (shared/workflow_schema.json + PLAN.md §Run) --------
 
-export type StepType = 'h_agent' | 'composio' | 'condition' | 'voice' | 'mcp' | 'inventory_adjust'
+export type StepType = 'composio' | 'condition' | 'mcp' | 'inventory_adjust'
 
 export interface WorkflowTrigger {
   // 'event' (default): fire on a matching detection. 'schedule': fire on cron.
@@ -199,30 +249,4 @@ export interface Run {
   started_at?: string
   finished_at?: string
   steps: RunStep[]
-}
-
-// One movement the H agent made, as surfaced by the automation service's
-// /agent/sessions/{id}/events proxy (see automation/agent_view.py).
-export interface AgentStep {
-  index: number
-  kind: 'action' | 'answer'
-  title: string
-  detail?: string | null
-  // Proxied screenshot path (append to AUTOMATION_URL) the agent saw for this step.
-  screenshot?: string | null
-  cursor?: [number, number] | null
-  viewport?: [number, number] | null
-  url?: string | null
-}
-
-// The live agent-view feed: the agent's screen + an ordered log of its actions.
-export interface AgentFeed {
-  session_id: string
-  status: string
-  latest_screenshot?: string | null
-  cursor?: [number, number] | null
-  viewport?: [number, number] | null
-  url?: string | null
-  steps: AgentStep[]
-  answer?: string | null
 }

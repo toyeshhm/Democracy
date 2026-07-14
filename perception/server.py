@@ -12,11 +12,15 @@ from __future__ import annotations
 
 import base64
 import asyncio
+import json
+import math
 import os
 import sys
 import tempfile
 import time
+from collections import OrderedDict
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import asynccontextmanager
 from datetime import datetime, timezone
 from uuid import uuid4
 
@@ -30,20 +34,48 @@ from pydantic import BaseModel, Field
 from . import emit as emit_mod
 from . import fusion as fusion_mod
 from . import gateway
-from . import grounding as grounding_mod
+from . import hands as hands_mod
 from . import live as live_mod
+from . import live_labels as live_labels_mod
 from . import objects as objects_mod
 from . import onvif as onvif_mod
 from . import vlm as vlm_mod
 from .capture import CameraRegistry
 from .config import Config
+from .detector_factory import DetectorProvider
 from .sampler import Frame, sample_frames
+from .tracking import (
+    IncidentGate,
+    TrackingManager,
+    TemporalTracker,
+    focus_candidates,
+    motion_candidates,
+)
 from shared.event_normalization import is_supported_finding
 
-app = FastAPI(title="democracy perception detect API")
+_cfg = Config.from_env()
+
+
+@asynccontextmanager
+async def _lifespan(_app: FastAPI):
+    """Warm model readiness once and release every worker on shutdown."""
+    await _warm_object_detector()
+    try:
+        yield
+    finally:
+        _shutdown_cameras()
+        _shutdown()
+
+
+app = FastAPI(title="democracy perception detect API", lifespan=_lifespan)
+_cors_origins = [
+    origin.strip()
+    for origin in os.environ.get("CORS_ORIGINS", "").split(",")
+    if origin.strip()
+]
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],
+    allow_origins=_cors_origins,
     allow_methods=["*"],
     allow_headers=["*"],
 )
@@ -53,36 +85,134 @@ async def _offload(func, *args):
     """Run blocking model/capture work without stalling HTTP streaming."""
     return await asyncio.to_thread(func, *args)
 
-_cfg = Config.from_env()
 _detectors: dict[bool, object] = {}
-# Object grounding backend. YOLO runs locally inside this service (the working
-# path); DINO is the deprecated NVIDIA hosted detector kept as a fallback option.
-if _cfg.grounding_backend == "yolo":
-    _grounder = objects_mod.YoloDetector(_cfg)
-    _grounding_kind = "yolo"
-else:
-    _grounder = grounding_mod.GroundingDetector(_cfg)
-    _grounding_kind = "grounding-dino"
-_live = live_mod.LiveManager(_cfg)
-_cameras = CameraRegistry(_cfg)
+_detector_provider = DetectorProvider(_cfg)
+_grounder = _detector_provider.object_detector
+_hand_detector = hands_mod.HandPoseDetector(_cfg)
+_live = live_mod.LiveManager(_cfg, detector_provider=_detector_provider)
+_cameras = CameraRegistry(_cfg, detector_provider=_detector_provider)
 _detect_previous_frames: dict[str, np.ndarray] = {}
+_tracking_previous_frames: dict[str, np.ndarray] = {}
+_tracking = TrackingManager()
+_incidents = IncidentGate()
+_live_labels = live_labels_mod.LiveLabelCache(
+    refresh_seconds=_cfg.live_semantic_refresh_seconds,
+    ttl_seconds=_cfg.live_semantic_ttl_seconds,
+)
+_live_label_tasks: dict[str, asyncio.Task] = {}
+_semantic_pending: OrderedDict[str, tuple[np.ndarray, float]] = OrderedDict()
 
 
-def _grounding_model_name():
-    """Human label for the active grounding backend, only if it's live."""
+def _remember_frame(cache: dict[str, np.ndarray], key: str, frame: np.ndarray) -> None:
+    """Keep recent per-stream frames bounded while refreshing insertion order."""
+    cache.pop(key, None)
+    cache[key] = frame
+    while len(cache) > 64:
+        cache.pop(next(iter(cache)))
+
+
+def _object_detector_ready() -> bool:
+    if not getattr(_grounder, "enabled", False):
+        return False
+    warmup = getattr(_grounder, "warmup", None)
+    return bool(warmup()) if callable(warmup) else True
+
+
+def _object_detector_model_name():
+    """Human label for the configured object detector, only if it is live."""
     if not getattr(_grounder, "enabled", False):
         return None
-    return getattr(_grounder, "model_name", None) or _grounding_kind
+    return getattr(_grounder, "model_name", None) or _detector_provider.provider_name
 
 
 def _detect_visible_objects(frame_img) -> list:
     """Detect visible objects once, independently from actionable findings."""
     if not getattr(_grounder, "enabled", False) or not hasattr(_grounder, "detect_all"):
-        return []
+        raise objects_mod.ObjectDetectionUnavailable(
+            getattr(_grounder, "load_error", None) or "object detector is unavailable"
+        )
+    return _grounder.detect_all(frame_img)
+
+
+def _hand_tracking_ready() -> bool:
+    if not getattr(_hand_detector, "enabled", False):
+        return False
+    warmup = getattr(_hand_detector, "warmup", None)
+    return bool(warmup()) if callable(warmup) else True
+
+
+def _detect_semantic_objects(frame_img) -> list:
+    """Run object and hand localization for a semantic refresh frame."""
+    detections = _detect_visible_objects(frame_img)
     try:
-        return _grounder.detect_all(frame_img)
-    except Exception:
-        return []
+        detections.extend(_hand_detector.detect_all(frame_img))
+    except objects_mod.ObjectDetectionUnavailable:
+        # Object/person labels are still valuable if the optional pose model is
+        # unavailable. /health exposes the degraded hand state explicitly.
+        pass
+    return detections
+
+
+def _queue_live_label_refresh(source_id: str, frame_img: np.ndarray) -> bool:
+    """Submit one latest semantic frame to a single fair global worker.
+
+    Detector inference is serialized internally. Creating one task per camera
+    would only queue stale frames behind that lock, so pending frames are kept
+    in one bounded latest-only slot per source and processed round-robin.
+    """
+    captured_at = time.monotonic()
+    if source_id in _semantic_pending:
+        _semantic_pending.pop(source_id, None)
+        _semantic_pending[source_id] = (frame_img, captured_at)
+        return True
+    if not _live_labels.begin_refresh(source_id, captured_at):
+        return False
+
+    _semantic_pending[source_id] = (frame_img, captured_at)
+    while len(_semantic_pending) > _live_labels.max_sources:
+        dropped_source, _ = _semantic_pending.popitem(last=False)
+        _live_labels.finish(dropped_source)
+
+    async def refresh_worker() -> None:
+        try:
+            while _semantic_pending:
+                pending_source, (pending_frame, pending_at) = _semantic_pending.popitem(
+                    last=False
+                )
+                try:
+                    detections = await _offload(
+                        _detect_semantic_objects,
+                        pending_frame,
+                    )
+                    _live_labels.store(
+                        pending_source,
+                        detections,
+                        captured_at=pending_at,
+                    )
+                except asyncio.CancelledError:
+                    _live_labels.finish(pending_source)
+                    raise
+                except Exception as exc:
+                    _live_labels.fail(pending_source, exc)
+        except asyncio.CancelledError:
+            for pending_source in list(_semantic_pending):
+                _live_labels.finish(pending_source)
+            _semantic_pending.clear()
+            raise
+
+    running = next(iter(_live_label_tasks.values()), None)
+    if running is not None and not running.done():
+        return True
+
+    task = asyncio.create_task(refresh_worker())
+    _live_label_tasks["semantic-worker"] = task
+
+    def finished(completed: asyncio.Task) -> None:
+        if _live_label_tasks.get("semantic-worker") is completed:
+            _live_label_tasks.pop("semantic-worker", None)
+
+    task.add_done_callback(finished)
+    return True
 
 
 def _object_payload(detections: list) -> list[dict]:
@@ -91,12 +221,76 @@ def _object_payload(detections: list) -> list[dict]:
             "phrase": detection.phrase,
             "confidence": round(detection.confidence, 3),
             "boxes": detection.boxes,
+            "box_confidences": getattr(detection, "box_confidences", []),
+            "provider": getattr(detection, "source", None),
         }
         for detection in detections
     ]
 
 
-@app.on_event("shutdown")
+def _parse_client_detections(raw: str) -> list[objects_mod.Detection]:
+    """Validate browser-side hand landmarks before using them for overlays.
+
+    The browser MediaPipe lane is intentionally limited to hand boxes. These
+    observations never enter the actionable event path, and strict validation
+    prevents an arbitrary client from injecting person/object claims.
+    """
+    if not raw or len(raw) > 8192:
+        return []
+    try:
+        parsed = json.loads(raw)
+    except (TypeError, ValueError, json.JSONDecodeError):
+        return []
+    if not isinstance(parsed, list):
+        return []
+
+    boxes: list[list[float]] = []
+    confidences: list[float] = []
+    for item in parsed[:4]:
+        if not isinstance(item, dict) or str(item.get("label", "")).lower() != "hand":
+            continue
+        box = item.get("box")
+        confidence = item.get("confidence")
+        if (
+            not isinstance(box, list)
+            or len(box) != 4
+            or not isinstance(confidence, (int, float))
+            or isinstance(confidence, bool)
+            or any(isinstance(value, bool) for value in box)
+        ):
+            continue
+        try:
+            normalized = [float(value) for value in box]
+            score = float(confidence)
+        except (TypeError, ValueError):
+            continue
+        if not all(math.isfinite(value) and 0.0 <= value <= 1.0 for value in normalized):
+            continue
+        x1, y1, x2, y2 = normalized
+        area = (x2 - x1) * (y2 - y1)
+        if x2 <= x1 or y2 <= y1 or area < 0.00005 or area > 0.35:
+            continue
+        if not math.isfinite(score) or score < 0.3 or score > 1.0:
+            continue
+        boxes.append([round(value, 4) for value in normalized])
+        confidences.append(round(score, 3))
+    if not boxes:
+        return []
+    return [objects_mod.Detection(
+        phrase="hand",
+        confidence=max(confidences),
+        boxes=boxes,
+        box_confidences=confidences,
+        source="mediapipe-client",
+    )]
+
+
+async def _warm_object_detector():
+    """Warm object and pose models before requests so readiness is truthful."""
+    await _offload(_object_detector_ready)
+    await _offload(_hand_tracking_ready)
+
+
 def _shutdown_cameras():
     """Stop every capture worker cleanly when the app goes down, then release the
     go2rtc streams they were routed through so a restart doesn't orphan them."""
@@ -105,11 +299,25 @@ def _shutdown_cameras():
     _cameras.shutdown()
     for cam in routed:
         gateway.unregister(cam["gateway_stream"])  # best-effort; never raises
+    _tracking.clear()
+    _incidents.clear()
+    _tracking_previous_frames.clear()
+    _detect_previous_frames.clear()
+    for task in list(_live_label_tasks.values()):
+        task.cancel()
+    _live_label_tasks.clear()
+    _semantic_pending.clear()
+    _live_labels.clear()
 
 
 def _detector(mock: bool):
-    """Cache one detector per mode. Falls back to mock if no API key is set."""
-    use_mock = mock or not _cfg.api_key
+    """Cache one detector per mode; mock mode must be explicitly requested."""
+    if not mock and not _cfg.api_key:
+        raise HTTPException(
+            status_code=503,
+            detail="VLM_API_KEY or NVIDIA_API_KEY is required for vision analysis",
+        )
+    use_mock = mock
     if use_mock not in _detectors:
         _detectors[use_mock] = vlm_mod.build_detector(_cfg, mock=use_mock)
     return _detectors[use_mock], use_mock
@@ -117,13 +325,129 @@ def _detector(mock: bool):
 
 @app.get("/health")
 def health():
+    detector_ready = _object_detector_ready()
+    hand_ready = _hand_tracking_ready()
     return {
-        "ok": True,
+        "ok": bool(_cfg.api_key) and detector_ready and hand_ready,
         "model": _cfg.model,
         "discover_model": _cfg.discover_model,
-        "grounding": _grounder.enabled,
-        "grounding_model": _grounding_model_name(),
+        "object_detector": detector_ready,
+        "object_detector_provider": _detector_provider.provider_name,
+        "object_detector_model": _object_detector_model_name(),
+        "object_detector_error": getattr(_grounder, "load_error", None),
+        "object_detector_confidence": getattr(_grounder, "conf", None),
+        "object_detector_image_size": getattr(_grounder, "imgsz", None),
+        "object_detector_device": getattr(_grounder, "device", None),
+        # Compatibility aliases for existing dashboard clients.
+        "grounding": detector_ready,
+        "grounding_model": _object_detector_model_name(),
+        "grounding_error": getattr(_grounder, "load_error", None),
+        "grounding_confidence": getattr(_grounder, "conf", None),
+        "grounding_image_size": getattr(_grounder, "imgsz", None),
+        "grounding_device": getattr(_grounder, "device", None),
+        "hand_tracking": hand_ready,
+        "hand_model": getattr(_hand_detector, "model_name", None),
+        "hand_error": getattr(_hand_detector, "load_error", None),
+        "hand_device": getattr(_hand_detector, "device", None),
         "has_key": bool(_cfg.api_key),
+    }
+
+
+@app.post("/track")
+async def track_frame(
+    file: UploadFile = File(...),
+    zone: str = Form(...),
+    source_id: str = Form(""),
+    frame_seq: int = Form(0),
+    include_objects: bool = Form(False),
+    client_detections: str = Form(""),
+):
+    """Fast local-only box tracking for live overlays.
+
+    This endpoint always skips the remote VLM. Its hot path uses current-frame
+    motion plus a per-source semantic cache, so it can return stationary people
+    and labels such as hand/bottle/cell phone without blocking on the object detector each
+    frame. A stale cache is refreshed by a latest-only background task. The
+    ``include_objects=true`` diagnostic option still forces a synchronous fresh
+    semantic inference.
+    """
+    zone = zone.strip()
+    source_id = source_id.strip() if isinstance(source_id, str) else ""
+    frame_seq = frame_seq if isinstance(frame_seq, int) else 0
+    include_objects = include_objects if isinstance(include_objects, bool) else False
+    client_detections = client_detections if isinstance(client_detections, str) else ""
+    if not zone:
+        return JSONResponse(status_code=422, content={"error": "zone is required"})
+    if include_objects and not await _offload(_object_detector_ready):
+        return JSONResponse(
+            status_code=503,
+            content={
+                "error": "object detector is unavailable",
+                "detail": getattr(_grounder, "load_error", None),
+            },
+        )
+    raw = await file.read()
+    frame_img = cv2.imdecode(np.frombuffer(raw, np.uint8), cv2.IMREAD_COLOR)
+    if frame_img is None:
+        return JSONResponse(status_code=400, content={"error": "could not decode image"})
+    tracking_key = source_id or zone
+    semantic_meta: dict
+    captured_at = time.monotonic()
+    if include_objects:
+        try:
+            detections = await _offload(_detect_semantic_objects, frame_img)
+            _live_labels.store(
+                tracking_key,
+                detections,
+                captured_at=captured_at,
+            )
+            semantic_meta = {
+                "status": "fresh",
+                "refreshing": False,
+                "age_ms": 0,
+                "error": None,
+            }
+        except objects_mod.ObjectDetectionUnavailable as exc:
+            return JSONResponse(status_code=503, content={"error": str(exc)})
+    else:
+        detections, semantic_meta = _live_labels.get(
+            tracking_key,
+            now=captured_at,
+        )
+        _queue_live_label_refresh(tracking_key, frame_img.copy())
+        # Refresh reservation happens after the read; reflect it immediately in
+        # the response so callers can distinguish first-frame motion fallback.
+        if semantic_meta["status"] in {"empty", "stale"}:
+            _, semantic_meta = _live_labels.get(tracking_key, now=captured_at)
+    detections = list(detections)
+    detections.extend(_parse_client_detections(client_detections))
+    previous = _tracking_previous_frames.get(tracking_key)
+    tracks, summary, observations = _tracking.update(
+        tracking_key,
+        detections,
+        previous,
+        frame_img,
+        location=zone,
+        frame_seq=frame_seq if frame_seq > 0 else None,
+    )
+    if not summary.get("stale_frame"):
+        _remember_frame(_tracking_previous_frames, tracking_key, frame_img)
+    providers = sorted({
+        str(getattr(detection, "source", "semantic") or "semantic")
+        for detection in detections
+    })
+    return {
+        "kind": "tracking",
+        "model": "+".join(["motion-tracker", *providers]),
+        "providers": providers,
+        "stream_id": tracking_key,
+        "frame_seq": frame_seq,
+        "received_at": datetime.now(timezone.utc).isoformat().replace("+00:00", "Z"),
+        "objects": _object_payload(detections),
+        "tracks": tracks,
+        "tracking": summary,
+        "semantic": semantic_meta,
+        "observations": observations,
     }
 
 
@@ -142,8 +466,17 @@ def live_start(body: dict):
     min_confidence = float(body.get("min_confidence", 0.5) or 0.5)
     if not source:
         return JSONResponse(status_code=400, content={"error": "source is required"})
-    status = _live.start(camera_id, source, zone, fps, events, min_confidence)
-    return {"ok": True, "grounding": _grounder.enabled, "live": status}
+    try:
+        status = _live.start(camera_id, source, zone, fps, events, min_confidence)
+    except ValueError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    return {
+        "ok": True,
+        "object_detector": _grounder.enabled,
+        "object_detector_provider": _detector_provider.provider_name,
+        "grounding": _grounder.enabled,
+        "live": status,
+    }
 
 
 @app.post("/live/stop")
@@ -159,10 +492,14 @@ def live_stop(body: dict):
 
 @app.get("/live/status")
 def live_status(camera_id: str | None = None):
-    return {"grounding": _grounder.enabled, "cameras": _live.status(camera_id)}
+    return {
+        "object_detector": _grounder.enabled,
+        "object_detector_provider": _detector_provider.provider_name,
+        "grounding": _grounder.enabled,
+        "cameras": _live.status(camera_id),
+    }
 
 
-@app.on_event("shutdown")
 def _shutdown():
     _live.stop_all()
 
@@ -171,10 +508,25 @@ def _shutdown():
 async def detect(
     file: UploadFile = File(...),
     events: str = Form(""),
-    zone: str = Form("zone_a"),
+    zone: str = Form(...),
     min_confidence: float = Form(0.5),
     mock: bool = Form(False),
+    update_tracking: bool = Form(True),
+    source_id: str = Form(""),
 ):
+    zone = zone.strip()
+    source_id = source_id.strip() if isinstance(source_id, str) else ""
+    update_tracking = update_tracking if isinstance(update_tracking, bool) else True
+    if not zone:
+        return JSONResponse(status_code=422, content={"error": "zone is required"})
+    if not await _offload(_object_detector_ready):
+        return JSONResponse(
+            status_code=503,
+            content={
+                "error": "object detector is unavailable",
+                "detail": getattr(_grounder, "load_error", None),
+            },
+        )
     raw = await file.read()
     frame_img = cv2.imdecode(np.frombuffer(raw, np.uint8), cv2.IMREAD_COLOR)
     if frame_img is None:
@@ -184,9 +536,19 @@ async def detect(
     # (arbitrary, caller-defined) type slugs.
     requested = [e.strip() for e in events.split(",") if e.strip()]
     discovery = not requested
+    tracking_key = source_id or zone
+    semantic_captured_at = time.monotonic()
 
     detector, used_mock = _detector(mock)
-    visible_detections = await _offload(_detect_visible_objects, frame_img)
+    try:
+        visible_detections = await _offload(_detect_semantic_objects, frame_img)
+        _live_labels.store(
+            tracking_key,
+            visible_detections,
+            captured_at=semantic_captured_at,
+        )
+    except objects_mod.ObjectDetectionUnavailable as exc:
+        return JSONResponse(status_code=503, content={"error": str(exc)})
     visible_objects = _object_payload(visible_detections)
     # Attribute events to the model that actually produced them: discovery runs
     # on discover_model, targeted verification on the primary model.
@@ -200,9 +562,26 @@ async def detect(
     path = os.path.join(_cfg.snapshot_dir, filename)
     cv2.imwrite(path, frame_img)
     frame = Frame(0, frame_img, ts, path, filename)
-    previous_frame = _detect_previous_frames.get(zone)
+    previous_frame = _detect_previous_frames.get(tracking_key)
     motion_score = fusion_mod.frame_motion_score(previous_frame, frame_img)
-    _detect_previous_frames[zone] = frame_img
+    _remember_frame(_detect_previous_frames, tracking_key, frame_img)
+    if update_tracking:
+        tracks, tracking_summary, observations = _tracking.update(
+            tracking_key,
+            visible_detections,
+            previous_frame,
+            frame_img,
+            location=zone,
+        )
+    else:
+        tracks, tracking_summary, observations = [], {
+            "active_tracks": 0,
+            "moving_tracks": 0,
+            "motion_regions": 0,
+            "labels": [],
+        }, []
+    if tracking_summary["motion_regions"] or motion_candidates(previous_frame, frame_img):
+        motion_score = max(motion_score or 0.0, 0.1)
 
     verdicts, emitted = [], []
 
@@ -247,10 +626,14 @@ async def detect(
                         snapshot_base_url=_cfg.snapshot_base_url, model=discover_tag,
                     )
                 )
+        emitted = _incidents.filter(source_id, emitted)
         return {"kind": "image", "model": discover_tag, "mock": used_mock,
                 "objects": visible_objects,
+                "tracks": tracks, "tracking": tracking_summary,
+                "observations": observations,
                 "grounding": any(v.get("grounded") is not None for v in verdicts),
-                "grounding_model": _grounding_model_name(),
+                "grounding_model": _object_detector_model_name(),
+                "object_detector_provider": _detector_provider.provider_name,
                 "motion_score": motion_score,
                 "mode": "discover", "verdicts": verdicts, "events": emitted}
 
@@ -280,8 +663,11 @@ async def detect(
                 )
             )
 
+    emitted = _incidents.filter(source_id, emitted)
     return {"kind": "image", "model": model_tag, "mock": used_mock,
-            "objects": visible_objects, "mode": "targeted",
+            "objects": visible_objects, "tracks": tracks,
+            "tracking": tracking_summary, "observations": observations,
+            "mode": "targeted",
             "verdicts": verdicts, "events": emitted}
 
 
@@ -301,12 +687,23 @@ def _thumb(frame_img, width: int = 260) -> str:
 async def detect_video(
     file: UploadFile = File(...),
     events: str = Form(""),
-    zone: str = Form("zone_a"),
+    zone: str = Form(...),
     min_confidence: float = Form(0.5),
     fps: float = Form(0.5),
     max_frames: int = Form(6),
     mock: bool = Form(False),
 ):
+    zone = zone.strip()
+    if not zone:
+        return JSONResponse(status_code=422, content={"error": "zone is required"})
+    if not await _offload(_object_detector_ready):
+        return JSONResponse(
+            status_code=503,
+            content={
+                "error": "object detector is unavailable",
+                "detail": getattr(_grounder, "load_error", None),
+            },
+        )
     # Empty `events` → open-ended discovery. Otherwise targeted on the given
     # (arbitrary, caller-defined) type slugs.
     requested = [e.strip() for e in events.split(",") if e.strip()]
@@ -343,13 +740,39 @@ async def detect_video(
     # The model that actually produces the emitted events depends on the mode.
     emit_tag = discover_tag if discovery else model_tag
 
+    # Run YOLO once per sampled frame. These detections both draw all visible
+    # boxes in the UI and ground the VLM findings without duplicate inference.
+    try:
+        visible_by_seq = {
+            fr.seq: _detect_semantic_objects(fr.image)
+            for fr in frames
+        }
+    except objects_mod.ObjectDetectionUnavailable as exc:
+        return JSONResponse(status_code=503, content={"error": str(exc)})
+    video_tracker = TemporalTracker()
+    tracks_by_seq: dict[int, list[dict]] = {}
+    previous_tracking_image = None
+    for index, fr in enumerate(frames):
+        motion = motion_candidates(previous_tracking_image, fr.image)
+        candidates = focus_candidates(visible_by_seq[fr.seq], motion)
+        tracks_by_seq[fr.seq] = video_tracker.update(
+            candidates,
+            index / max(float(fps), 0.01),
+        )
+        previous_tracking_image = fr.image
+
     # Run every frame (and, in targeted mode, every event type) concurrently —
     # otherwise a 6-frame clip is many sequential ~1.2s calls. Capped workers
     # keep us under hosted rate limits.
     if discovery:
         def run_pair(fr, _et):
             found = detector.discover(fr.image)
-            fusion_mod.ground_verdicts(_grounder, fr.image, found)
+            fusion_mod.ground_verdicts(
+                _grounder,
+                fr.image,
+                found,
+                frame_dets=visible_by_seq[fr.seq],
+            )
             return fr.seq, None, found
         jobs = [(fr, None) for fr in frames]
     else:
@@ -402,6 +825,8 @@ async def detect_video(
             "index": fr.seq,
             "t_sec": round(fr.seq / fps, 1) if fps else fr.seq,
             "thumb": _thumb(fr.image),
+            "objects": _object_payload(visible_by_seq[fr.seq]),
+            "tracks": tracks_by_seq[fr.seq],
             "verdicts": vs,
         })
 
@@ -450,7 +875,8 @@ async def detect_video(
     return {
         "kind": "video", "model": emit_tag, "mock": used_mock,
         "grounding": grounded_any,
-        "grounding_model": _grounding_model_name(),
+        "grounding_model": _object_detector_model_name(),
+        "object_detector_provider": _detector_provider.provider_name,
         "mode": "discover" if discovery else "targeted",
         "fps": fps, "frames_analyzed": len(frames),
         "frames": frames_out, "summary": summary, "events": events_out,

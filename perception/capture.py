@@ -33,7 +33,8 @@ import cv2
 
 from . import emit as emit_mod
 from . import fusion as fusion_mod
-from .objects import YoloDetector
+from .detector_factory import DetectorProvider
+from .tracking import motion_candidates
 from . import vlm as vlm_mod
 from .sampler import Frame, _is_file, _parse_screen, _parse_window, open_source, resolve_source
 from shared.event_normalization import is_supported_finding
@@ -57,6 +58,10 @@ _STALE_RECONNECT_SEC = 15.0
 # How often the reader refreshes the in-memory JPEG preview (Hz). Kept well
 # below the stream rate so encoding never becomes the reader's bottleneck.
 _PREVIEW_HZ = 8.0
+
+# The visual observation feed updates independently through /track. Actionable
+# incidents should not be re-posted on every analyzed frame.
+_EVENT_COOLDOWN_SEC = 20.0
 
 # Defensive floor on the sampling rate inside the worker. The API validates
 # fps > 0, but clamping here guarantees the interval math stays positive (no
@@ -130,21 +135,29 @@ class CameraWorker:
     """Owns the reader + inference threads and the shared latest-frame buffer
     for one camera."""
 
-    def __init__(self, state: CameraState, cfg, automation_url: str):
+    def __init__(
+        self,
+        state: CameraState,
+        cfg,
+        automation_url: str,
+        detector_provider: DetectorProvider | None = None,
+    ):
         self.state = state
         self.cfg = cfg
         self.automation_url = automation_url
 
-        # Mirror the pipeline: fall back to the offline mock when no key is set,
-        # so a camera still "runs" without credentials.
-        self.use_mock = state.mock or not cfg.api_key
+        # Mock analysis is an explicit test mode. Production cameras never
+        # silently fabricate detections when credentials are missing.
+        self.use_mock = state.mock
         self.events = list(state.events)
         self.discovery = not self.events
         self.model_tag = "mock" if self.use_mock else cfg.model
         self.discover_tag = "mock" if self.use_mock else cfg.discover_model
-        # Live discovery must use the same mandatory local YOLO corroboration
-        # as /detect; otherwise every strict-gated verdict remains ungrounded.
-        self._grounder = YoloDetector(cfg)
+        # Live discovery uses the same required local detector as /detect.
+        # A registry-owned provider is shared by every camera worker so model
+        # weights are loaded once instead of once per stream.
+        self._detector_provider = detector_provider or DetectorProvider(cfg)
+        self._grounder = self._detector_provider.object_detector
 
         self._stop = threading.Event()
         self._paused = threading.Event()
@@ -156,6 +169,7 @@ class CameraWorker:
         self._latest_jpeg: bytes | None = None
         self._last_processed_ts: datetime | None = None
         self._previous_analysis_image = None
+        self._last_event_emit: dict[str, float] = {}
 
         self._reader = threading.Thread(
             target=self._run_reader, name=f"{state.id}-reader", daemon=True
@@ -328,6 +342,10 @@ class CameraWorker:
 
     def _emit(self, emitter, event_type, verdict, frame: Frame, model: str) -> None:
         """Persist the frame (once) then build + emit one event for it."""
+        now = time.monotonic()
+        previous = self._last_event_emit.get(event_type)
+        if previous is not None and now - previous < _EVENT_COOLDOWN_SEC:
+            return
         self._persist_frame(frame)
         base_url = self.cfg.snapshot_base_url if frame.path else None
         event = emit_mod.build_event(
@@ -335,10 +353,15 @@ class CameraWorker:
             snapshot_base_url=base_url, model=model,
         )
         if emitter.emit(event):
+            self._last_event_emit[event_type] = now
             self.state.inc(events_emitted=1)
 
     def _process(self, detector, emitter, frame: Frame) -> None:
         motion_score = fusion_mod.frame_motion_score(self._previous_analysis_image, frame.image)
+        if motion_candidates(self._previous_analysis_image, frame.image):
+            # Localized motion (such as a hand moving within a mostly static
+            # frame) is meaningful even when whole-frame pixel change is tiny.
+            motion_score = max(motion_score or 0.0, 0.1)
         self._previous_analysis_image = frame.image
         # Run detection FIRST; only frames that clear the confidence filter get
         # written to disk (inside _emit), so idle frames leave no snapshot.
@@ -408,9 +431,15 @@ class CameraWorker:
 class CameraRegistry:
     """Thread-safe registry of running cameras."""
 
-    def __init__(self, cfg, automation_url: str | None = None):
+    def __init__(
+        self,
+        cfg,
+        automation_url: str | None = None,
+        detector_provider: DetectorProvider | None = None,
+    ):
         self._cfg = cfg
         self._automation_url = automation_url or cfg.automation_url
+        self._detector_provider = detector_provider or DetectorProvider(cfg)
         self._lock = threading.Lock()
         self._workers: dict[str, CameraWorker] = {}
 
@@ -426,6 +455,10 @@ class CameraRegistry:
         origin: str | None = None,
         gateway_stream: str | None = None,
     ) -> dict:
+        if not mock and not self._cfg.api_key:
+            raise ValueError(
+                "VLM_API_KEY or NVIDIA_API_KEY is required unless mock mode is explicit"
+            )
         # Parse screen sources before registering/starting a worker. Otherwise
         # malformed regions fail only inside the reader thread and leave a
         # permanently broken camera in the registry.
@@ -437,7 +470,12 @@ class CameraRegistry:
             fps=fps, events=list(events or []), mock=mock, origin=origin,
             gateway_stream=gateway_stream,
         )
-        worker = CameraWorker(state, self._cfg, automation_url or self._automation_url)
+        worker = CameraWorker(
+            state,
+            self._cfg,
+            automation_url or self._automation_url,
+            detector_provider=self._detector_provider,
+        )
         with self._lock:
             self._workers[cam_id] = worker
         worker.start()

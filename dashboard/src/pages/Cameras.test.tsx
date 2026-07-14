@@ -33,12 +33,12 @@ describe('Cameras', () => {
     expect(screen.getByText('Discover events')).toBeInTheDocument()
   })
 
-  it('offers Night Owl screen capture as a camera source', () => {
+  it('offers application-window capture without seeding an app name', () => {
     render(<Cameras store={store()} />)
     fireEvent.click(screen.getByRole('button', { name: /connect camera/i }))
 
-    expect(screen.getByText('Night Owl Protect CMS')).toBeInTheDocument()
-    fireEvent.click(screen.getByText('Night Owl Protect CMS'))
-    expect(screen.getByLabelText('Application name')).toHaveValue('Night Owl Protect CMS')
+    expect(screen.getByText('Application window')).toBeInTheDocument()
+    fireEvent.click(screen.getByText('Application window'))
+    expect(screen.getByLabelText('Application name')).toHaveValue('')
   })
 })

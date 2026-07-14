@@ -47,22 +47,55 @@ class Detection:
     phrase: str
     confidence: float
     boxes: list[list[float]] = field(default_factory=list)
+    box_confidences: list[float] = field(default_factory=list)
+    source: str = "yolo"
+
+
+class ObjectDetectionUnavailable(RuntimeError):
+    """The local object model could not load or complete inference."""
+
+
+def select_torch_device(requested: str | None = "auto") -> str:
+    """Choose the fastest available Ultralytics device with a CPU fallback."""
+    normalized = (requested or "auto").strip().lower()
+    if normalized not in {"", "auto"}:
+        return requested or "cpu"
+    try:
+        import torch
+
+        if torch.cuda.is_available():
+            return "cuda:0"
+        mps = getattr(torch.backends, "mps", None)
+        if mps is not None and mps.is_available():
+            return "mps"
+    except Exception:
+        pass
+    return "cpu"
 
 
 class YoloDetector:
     """Local YOLO object detector. Lazy-loads weights on first use and warms the
     model so the first real request isn't penalized by the cold-start cost.
 
-    `enabled=False` (backend disabled or ultralytics unavailable) makes every
-    call a no-op returning [], so callers never need to branch."""
+    `enabled=False` means readiness is false. Inference calls fail explicitly so
+    a broken model is never presented to users as an empty scene."""
 
     def __init__(self, config):
         self.cfg = config
-        backend = str(getattr(config, "grounding_backend", "yolo")).lower()
-        self.weights = getattr(config, "yolo_model", "yolov8s.pt")
-        self.conf = float(getattr(config, "yolo_conf", 0.25))
+        backend = str(
+            getattr(
+                config,
+                "object_detector_provider",
+                getattr(config, "grounding_backend", "yolo"),
+            )
+        ).lower()
+        self.weights = getattr(config, "yolo_model", "yolo11m.pt")
+        self.conf = float(getattr(config, "yolo_conf", 0.30))
+        self.imgsz = int(getattr(config, "yolo_imgsz", 960))
+        self.device = select_torch_device(getattr(config, "yolo_device", "auto"))
         self._model = None
         self._lock = threading.Lock()
+        self._inference_lock = threading.Lock()
         self._load_error: str | None = None
         self.enabled = backend == "yolo"
 
@@ -81,7 +114,12 @@ class YoloDetector:
                 # Warm the graph so the first user request is fast.
                 import numpy as np
 
-                model(np.zeros((640, 640, 3), dtype="uint8"), verbose=False)
+                model(
+                    np.zeros((self.imgsz, self.imgsz, 3), dtype="uint8"),
+                    verbose=False,
+                    imgsz=self.imgsz,
+                    device=self.device,
+                )
                 self._model = model
             except Exception as e:  # torch/weights/network — degrade gracefully
                 self._load_error = str(e)
@@ -91,17 +129,39 @@ class YoloDetector:
     def model_name(self) -> str | None:
         return self.weights if self.enabled else None
 
+    @property
+    def load_error(self) -> str | None:
+        return self._load_error
+
+    def warmup(self) -> bool:
+        """Load and warm the configured weights; used by startup/readiness."""
+        self._ensure_model()
+        return self.enabled and self._model is not None
+
     def detect_all(self, frame_bgr) -> list[Detection]:
         """Detect every object in the frame, one Detection per COCO class present
         (boxes for that class merged into one Detection). Normalized coords."""
         self._ensure_model()
         if not self.enabled or self._model is None:
-            return []
+            raise ObjectDetectionUnavailable(
+                self._load_error or "YOLO object detector is unavailable"
+            )
         h, w = frame_bgr.shape[:2]
         try:
-            result = self._model(frame_bgr, verbose=False, conf=self.conf)[0]
-        except Exception:
-            return []
+            # Ultralytics predictor state is not thread-safe. Video analysis
+            # fans VLM work out across threads, so serialize local inference.
+            with self._inference_lock:
+                result = self._model(
+                    frame_bgr,
+                    verbose=False,
+                    conf=self.conf,
+                    imgsz=self.imgsz,
+                    device=self.device,
+                )[0]
+        except Exception as exc:
+            self._load_error = f"inference failed: {exc}"
+            self.enabled = False
+            raise ObjectDetectionUnavailable(self._load_error) from exc
         by_class: dict[str, Detection] = {}
         names = result.names
         for box in result.boxes:
@@ -114,10 +174,16 @@ class YoloDetector:
             ]
             det = by_class.get(cls)
             if det is None:
-                by_class[cls] = Detection(phrase=cls, confidence=conf, boxes=[norm])
+                by_class[cls] = Detection(
+                    phrase=cls,
+                    confidence=conf,
+                    boxes=[norm],
+                    box_confidences=[round(conf, 3)],
+                )
             else:
                 det.confidence = max(det.confidence, conf)
                 det.boxes.append(norm)
+                det.box_confidences.append(round(conf, 3))
         return list(by_class.values())
 
     def detect(self, frame_bgr, phrases: list[str]) -> list[Detection]:
@@ -125,7 +191,7 @@ class YoloDetector:
         whose class matches one of the requested `phrases` (by alias/substring).
 
         Matches the old GroundingDetector.detect signature so fusion.py can call
-        either backend the same way. Never raises."""
+        either backend the same way."""
         all_dets = self.detect_all(frame_bgr)
         if not phrases:
             return all_dets

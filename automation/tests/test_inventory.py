@@ -39,6 +39,23 @@ class InventoryStorageTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "below zero"):
             storage.adjust_inventory("front-shelf-item", -6, "evt-3")
 
+    def test_legacy_seed_cleanup_preserves_production_records(self):
+        storage.upsert_inventory({"sku": "sku-real", "name": "Real item", "quantity": 7})
+        storage.upsert_workflow({"id": "wf_spill_incident", "name": "Demo", "steps": []})
+        storage.upsert_workflow({"id": "wf_customer", "name": "Customer workflow", "steps": []})
+
+        storage.remove_legacy_seed_data()
+
+        self.assertEqual([item["sku"] for item in storage.list_inventory()], ["sku-real"])
+        self.assertEqual([wf["id"] for wf in storage.list_workflows()], ["wf_customer"])
+
+        storage.upsert_workflow({"id": "wf_spill_incident", "name": "New record", "steps": []})
+        storage.remove_legacy_seed_data()
+        self.assertEqual(
+            {wf["id"] for wf in storage.list_workflows()},
+            {"wf_customer", "wf_spill_incident"},
+        )
+
 
 if __name__ == "__main__":
     unittest.main()

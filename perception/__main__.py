@@ -18,9 +18,9 @@ def parse_args(argv=None):
     p.add_argument("--source", default="webcam",
                    help="'webcam', a camera index, an rtsp:// URL, a video file path, "
                         "'screen[:X,Y,W,H]', or 'window:App Name[:X,Y,W,H]' on macOS "
-                        "(the optional crop trims chrome like Night Owl's toolbars, "
+                        "(the optional crop trims application chrome, "
                         "in the captured window's own pixel space)")
-    p.add_argument("--zone", default="zone_a", help="zone identifier stamped on events")
+    p.add_argument("--zone", required=True, help="zone identifier stamped on events")
     p.add_argument("--events", default="",
                    help="comma-separated event types to watch for (targeted mode). "
                         "Types are arbitrary, caller-defined slugs, e.g. "

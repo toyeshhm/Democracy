@@ -1,8 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type {
-  ActivityItem,
   AppEvent,
-  Automation,
   Camera,
   CameraPayload,
   CameraSource,
@@ -14,7 +12,6 @@ import type {
   Workflow,
   TestWorkflowInput,
 } from './types'
-import { SUGGESTED_EVENT_TYPES, eventMeta } from './constants'
 import {
   api,
   createCamera,
@@ -24,23 +21,15 @@ import {
   pauseCamera as apiPauseCamera,
   resumeCamera as apiResumeCamera,
 } from './api'
-import {
-  integrationCatalog,
-  seedAutomations,
-  seedCameras,
-  seedEvents,
-  seedWorkflows,
-} from './mockData'
+import { integrationCatalog } from './integrations'
 
-const KEY = 'democracy.state.v1'
+const KEY = 'democracy.state.v2'
 const TESTING_SESSION_KEY = 'democracy.testing.session.v1'
 
 interface PersistedState {
   cameras: Camera[]
   integrations: Integration[]
-  automations: Automation[]
   events: AppEvent[]
-  activity: ActivityItem[]
   workflows: Workflow[]
   testingRuns: Run[]
   testingRun: TestingRunState | null
@@ -68,24 +57,98 @@ type TestingCompletion = {
 
 const LOCAL_RUN_KEEP_LIMIT = 20
 const SAFE_TESTING_RUN_LIMIT = 50
+const OBSERVATION_KEEP_LIMIT = 50
+
+export function eventIdentity(event: AppEvent): string {
+  return typeof event.payload?.observation_key === 'string' && event.payload.observation_key
+    ? event.payload.observation_key
+    : event.event_id
+}
+
+function eventTime(event: AppEvent): number {
+  const parsed = Date.parse(event.timestamp)
+  return Number.isNaN(parsed) ? 0 : parsed
+}
+
+/**
+ * Merge ephemeral observation lifecycle updates. `ended` is a removal signal,
+ * not a row to retain, and an older response must not rewind a newer row.
+ */
+export function mergeObservationEvents(
+  current: AppEvent[],
+  incoming: AppEvent[],
+  limit = OBSERVATION_KEEP_LIMIT,
+): AppEvent[] {
+  const byKey = new Map<string, AppEvent>()
+  for (const event of current) {
+    if (event.payload?.phase !== 'ended') byKey.set(eventIdentity(event), event)
+  }
+  for (const event of incoming) {
+    const key = eventIdentity(event)
+    const previous = byKey.get(key)
+    if (previous && eventTime(event) < eventTime(previous)) continue
+    if (event.payload?.phase === 'ended') {
+      byKey.delete(key)
+    } else {
+      byKey.set(key, event)
+    }
+  }
+  return [...byKey.values()]
+    .sort((a, b) => eventTime(b) - eventTime(a))
+    .slice(0, Math.max(0, limit))
+}
+
+const pluralLabel = (label: string, count: number) => {
+  const normalized = label.replace(/[_-]+/g, ' ').trim().toLowerCase()
+  if (count === 1) return normalized
+  if (normalized === 'person') return 'people'
+  if (normalized.endsWith('s')) return normalized
+  return `${normalized}s`
+}
+
+/** Concise object-aware copy for live observation rows and badges. */
+export function observationDisplayLabel(event: AppEvent): string | null {
+  const rawLabels = event.payload?.labels
+  if (!rawLabels || typeof rawLabels !== 'object') return null
+  const labels = Object.entries(rawLabels)
+    .flatMap(([label, rawCount]) => {
+      const count = Number(rawCount)
+      return Number.isFinite(count) && count > 0
+        ? [{ label: pluralLabel(label, count), count: Math.round(count) }]
+        : []
+    })
+    .sort((a, b) => b.count - a.count || a.label.localeCompare(b.label))
+  if (!labels.length) return null
+  if (
+    event.event_type === 'movement_detected' &&
+    labels.every(({ label }) => label === 'motion' || label === 'motions')
+  ) {
+    return 'Movement detected'
+  }
+  const parts = labels.slice(0, 2).map(({ label, count }) =>
+    count === 1 ? label : `${count} ${label}`,
+  )
+  const extra = labels.length > 2 ? ` +${labels.length - 2}` : ''
+  const subject = `${parts.join(' and ')}${extra}`
+  const title = subject.charAt(0).toUpperCase() + subject.slice(1)
+  if (event.event_type === 'movement_detected') return `${title} moving`
+  if (event.event_type === 'objects_detected') return `${title} visible`
+  return title
+}
 
 function load(): PersistedState {
   try {
     const raw = localStorage.getItem(KEY)
     if (raw) {
       const parsed = JSON.parse(raw) as Partial<PersistedState>
-      const seededEvents = ['evt_1', 'evt_2', 'evt_3', 'evt_4']
-      // workflows was added later — backfill for older persisted state.
       const hydrated = { ...blank(), ...parsed } as PersistedState
       const testingRuns = normalizeTestingRuns(hydrated.testingRuns)
       const testingRun = normalizeTestingRun(hydrated.testingRun)
-      const events =
-        hydrated.events.length === 4 &&
-        hydrated.events.every((event, idx) => event.event_id === seededEvents[idx])
-          ? []
-          : hydrated.events
+      const events = hydrated.events
       return {
         ...hydrated,
+        integrations: integrationCatalog,
+        workflows: hydrated.workflows,
         testingRuns,
         testingRun,
         events,
@@ -100,12 +163,10 @@ function load(): PersistedState {
 
 function blank(): PersistedState {
   return {
-    cameras: seedCameras,
+    cameras: [],
     integrations: integrationCatalog,
-    automations: seedAutomations,
-    events: seedEvents,
-    activity: [],
-    workflows: seedWorkflows,
+    events: [],
+    workflows: [],
     testingRuns: [],
     testingRun: null,
   }
@@ -117,8 +178,7 @@ const uid = (p: string) => `${p}_${Date.now().toString(36)}${(seq++).toString(36
 const DAY_MS = 24 * 60 * 60 * 1000
 
 // CameraRegistry IDs are process-local and disappear whenever perception
-// restarts. Seed/demo IDs use readable names and local fallback IDs include a
-// timestamp, so this exact shape safely identifies stale backend records.
+// restarts. This exact shape identifies backend-managed camera records.
 export function isBackendCameraId(id: string): boolean {
   return /^cam_[0-9a-f]{8}$/.test(id)
 }
@@ -164,7 +224,7 @@ function normalizeTestingRun(input: unknown): TestingRunState | null {
     // mid-request (or a dev-server HMR reload) permanently freezes the UI on
     // "calling the vision model…" since nothing will ever resolve it.
     running: false,
-    zone: candidate.zone || 'zone_a',
+    zone: candidate.zone || '',
   } as TestingRunState
 }
 
@@ -251,6 +311,7 @@ export function useStore() {
   const [backendOnline, setBackendOnline] = useState<boolean | null>(null)
   const [testingRuns, setTestingRuns] = useState<Run[]>(() => initialState.testingRuns)
   const [runs, setRuns] = useState<Run[]>([])
+  const [observations, setObservations] = useState<AppEvent[]>([])
   const [testingRun, setTestingRun] = useState<TestingRunState | null>(
     () => initialState.testingRun,
   )
@@ -261,7 +322,6 @@ export function useStore() {
   stateRef.current = state
   const backendRef = useRef(backendOnline)
   backendRef.current = backendOnline
-  const localCameraIds = useRef(new Set<string>())
 
   useEffect(() => {
     try {
@@ -317,7 +377,7 @@ export function useStore() {
           event_type: eventType,
           timestamp: startedAt,
           confidence: 1,
-          location: zone || 'zone_a',
+          location: zone || '',
           payload: {
             file: fileName,
             kind,
@@ -367,43 +427,14 @@ export function useStore() {
     setRuns(mergeRuns(upstream, testingRuns))
   }, [testingRuns, mergeRuns])
 
-  const pushEvent = useCallback((event: AppEvent) => {
-    setState((s) => {
-      const events = [event, ...s.events].slice(0, 200)
-      const nextCameras = rebuildEventsToday(s.cameras, events)
-      // Fire any enabled automation matching this event (offline simulation only).
-      const activity: ActivityItem[] = []
-      const automations = s.automations.map((a) => {
-        const match =
-          a.enabled &&
-          (a.trigger === '*' || a.trigger === event.event_type) &&
-          event.confidence >= a.minConfidence &&
-          (!a.zone || a.zone === event.location)
-        if (!match) return a
-        activity.push({
-          id: uid('act'),
-          time: event.timestamp,
-          automation: a.name,
-          event_type: event.event_type,
-          status: 'running',
-          detail: `${eventMeta(event.event_type).label} in ${event.location} → ${a.actions.length} action(s)`,
-        })
-        return { ...a, runs: a.runs + 1 }
-      })
-      return {
-        ...s,
-        cameras: nextCameras,
-        events,
-        automations,
-        activity: [...activity, ...s.activity].slice(0, 100),
-      }
-    })
-  }, [])
-
   const mergeEvents = useCallback((incoming: AppEvent[]) => {
     setState((s) => {
       const known = new Set(s.events.map((e) => e.event_id))
-      const fresh = incoming.filter((e) => !known.has(e.event_id))
+      const fresh = incoming.filter((event) => {
+        if (known.has(event.event_id)) return false
+        known.add(event.event_id)
+        return true
+      })
       if (fresh.length === 0) return s
       const nextEvents = [...fresh, ...s.events].slice(0, 200)
       const cameras = rebuildEventsToday(s.cameras, nextEvents)
@@ -418,6 +449,10 @@ export function useStore() {
   const ingestEvents = useCallback((incoming: AppEvent[]) => {
     mergeEvents(incoming)
   }, [mergeEvents])
+
+  const ingestObservations = useCallback((incoming: AppEvent[]) => {
+    setObservations((current) => mergeObservationEvents(current, incoming))
+  }, [])
 
 
   const refreshRuns = useCallback(async () => {
@@ -466,7 +501,7 @@ export function useStore() {
       const payload = params.payload
       const detectedEvents = params.detectedEvents ?? []
       const file = typeof payload?.file === 'string' ? payload.file : testingRun?.fileName || 'upload'
-      const zone = params.zone || testingRun?.zone || 'zone_a'
+      const zone = params.zone || testingRun?.zone || ''
       const kind = testingRun?.kind ?? 'image'
       const confidence = detectedEvents.length
         ? Math.max(...detectedEvents.map((event) => event.confidence))
@@ -554,20 +589,14 @@ export function useStore() {
     [testingRun, testingRuns, upsertTestingRun],
   )
 
-  // Merge live camera state from the perception service into any cameras we
-  // already show (matched by id). Leaves seeded/offline demo cameras untouched.
+  // Merge authoritative camera state from the perception service.
   const mergeCameraStates = useCallback((states: CameraState[]) => {
     if (states.length === 0) return
     setState((s) => {
       const byId = new Map(states.map((st) => [st.id, st]))
       const seen = new Set<string>()
       let touched = false
-      const retained = s.cameras.filter(
-        (c) =>
-          !isBackendCameraId(c.id) ||
-          byId.has(c.id) ||
-          localCameraIds.current.has(c.id),
-      )
+      const retained = s.cameras.filter((camera) => byId.has(camera.id))
       if (retained.length !== s.cameras.length) touched = true
       const cameras = retained.map((c) => {
         const st = byId.get(c.id)
@@ -598,7 +627,7 @@ export function useStore() {
 
   // On mount (and whenever the backend is configured), hydrate workflows from
   // the service so the builder edits real data. Also hydrate events/runs so
-  // the dashboard starts from live data instead of seeded placeholders.
+  // the dashboard starts from authoritative service data.
   useEffect(() => {
     if (!api.configured()) return
     let cancelled = false
@@ -633,13 +662,16 @@ export function useStore() {
     }
   }, [markBackend, hydrateRuns])
 
-  // Live loop: poll events + runs from the backend; simulate if unreachable.
+  // Live loop: poll real backend state. Never synthesize replacement events.
   useEffect(() => {
     if (!live) return
     let stopped = false
 
     async function tick() {
-      if (!api.configured()) return simulate()
+      if (!api.configured()) {
+        markBackend(false)
+        return
+      }
       try {
         const [events, latestRuns] = await Promise.all([
           api.listEvents(10),
@@ -651,27 +683,7 @@ export function useStore() {
         hydrateRuns(latestRuns)
       } catch {
         markBackend(false)
-        simulate() // backend unreachable — keep the demo alive
       }
-    }
-
-    function simulate() {
-      const type = SUGGESTED_EVENT_TYPES[Math.floor(seededRandom() * SUGGESTED_EVENT_TYPES.length)]
-      const zones = stateRef.current.cameras
-        .filter((c) => c.status === 'live' && c.detects.includes(type))
-        .map((c) => c.zone)
-      if (zones.length === 0) return
-      const location = zones[Math.floor(seededRandom() * zones.length)]
-      pushEvent({
-        event_id: uid('evt'),
-        event_type: type,
-        timestamp: new Date().toISOString(),
-        confidence: Number((0.65 + seededRandom() * 0.34).toFixed(2)),
-        location,
-        payload: /count|traffic|crowd|queue/.test(type)
-          ? { count: Math.floor(5 + seededRandom() * 40) }
-          : { detail: 'Detected by the perception model' },
-      })
     }
 
     tick()
@@ -682,7 +694,7 @@ export function useStore() {
       stopped = true
       clearInterval(t)
     }
-    }, [live, pushEvent, mergeEvents, markBackend, hydrateRuns])
+    }, [live, mergeEvents, markBackend, hydrateRuns])
 
   // Camera state comes from the perception service, which is independent of the
   // automation backend and the global `live` toggle — the Cameras page is always
@@ -715,8 +727,8 @@ export function useStore() {
 
   // --- camera mutations --------------------------------------------------
 
-  // Connect a camera via the perception service. Best-effort: on any failure we
-  // fall back to a local 'connecting' camera so the demo still works.
+  // Connect a camera through the perception service. Fail closed when the
+  // source cannot be persisted by the backend.
   const connectCamera = useCallback(
     async (input: NewCamera): Promise<{ online: boolean }> => {
       const payload: CameraPayload = {
@@ -736,10 +748,6 @@ export function useStore() {
         setState((s) => ({ ...s, cameras: [...s.cameras, camera] }))
         return { online: true }
       } catch {
-        const id = uid('cam')
-        localCameraIds.current.add(id)
-        const camera: Camera = { ...input, id, status: 'connecting', eventsToday: 0 }
-        setState((s) => ({ ...s, cameras: [...s.cameras, camera] }))
         return { online: false }
       }
     },
@@ -752,10 +760,6 @@ export function useStore() {
       // vanishes from the UI while it keeps running on the backend.
       const removed = stateRef.current.cameras.find((c) => c.id === id)
       setState((s) => ({ ...s, cameras: s.cameras.filter((c) => c.id !== id) }))
-      if (localCameraIds.current.delete(id)) {
-        // Local fallback camera was never persisted in the perception service.
-        return
-      }
       try {
         await apiDeleteCamera(id)
       } catch (err) {
@@ -776,24 +780,16 @@ export function useStore() {
     [markBackend],
   )
 
-  // Reconcile a camera against the state the backend returns (or optimistically
-  // set `fallback` when the perception service is unreachable).
+  // Reconcile a camera against the state the backend returns while showing the
+  // requested status optimistically during the request.
   const applyCameraMutation = useCallback(
-    async (id: string, call: (id: string) => Promise<CameraState>, fallback: Camera['status']) => {
-      if (localCameraIds.current.has(id)) {
-        setState((s) => ({
-          ...s,
-          cameras: s.cameras.map((c) => (c.id === id ? { ...c, status: fallback } : c)),
-        }))
-        return
-      }
-
+    async (id: string, call: (id: string) => Promise<CameraState>, optimisticStatus: Camera['status']) => {
       // Remember the pre-mutation status so a failed call can be reverted
       // rather than left stuck on the optimistic value.
       const prevStatus = stateRef.current.cameras.find((c) => c.id === id)?.status
       setState((s) => ({
         ...s,
-        cameras: s.cameras.map((c) => (c.id === id ? { ...c, status: fallback } : c)),
+        cameras: s.cameras.map((c) => (c.id === id ? { ...c, status: optimisticStatus } : c)),
       }))
       try {
         const st = await call(id)
@@ -838,33 +834,7 @@ export function useStore() {
     [applyCameraMutation],
   )
 
-  const setIntegrationStatus = useCallback(
-    (id: string, status: Integration['status'], accountLabel?: string) => {
-      setState((s) => ({
-        ...s,
-        integrations: s.integrations.map((i) =>
-          i.id === id
-            ? {
-                ...i,
-                status,
-                accountLabel:
-                  status === 'connected' ? accountLabel ?? i.accountLabel : undefined,
-              }
-            : i,
-        ),
-      }))
-    },
-    [],
-  )
-
-  const addIntegration = useCallback((i: Omit<Integration, 'id'>) => {
-    setState((s) => ({
-      ...s,
-      integrations: [...s.integrations, { ...i, id: uid('int') }],
-    }))
-  }, [])
-
-  // --- workflow mutations (backend-first, local fallback) ----------------
+  // --- workflow mutations (backend-authoritative) -------------------------
 
   const refreshWorkflows = useCallback(async () => {
     if (!api.configured()) return
@@ -879,29 +849,21 @@ export function useStore() {
 
   const saveWorkflow = useCallback(
     async (wf: Workflow, isNew: boolean) => {
-      // Optimistic local update so the UI is responsive offline.
-      setState((s) => {
-        const exists = s.workflows.some((w) => w.id === wf.id)
-        return {
-          ...s,
-          workflows: exists
-            ? s.workflows.map((w) => (w.id === wf.id ? wf : w))
-            : [...s.workflows, wf],
-        }
-      })
-      if (!api.configured()) return
+      if (!api.configured()) throw new Error('VITE_AUTOMATION_URL is not configured')
       try {
         const saved = isNew
           ? await api.createWorkflow(wf)
           : await api.updateWorkflow(wf.id, wf)
         markBackend(true)
-        // Backend may assign/normalize the id — reconcile.
         setState((s) => ({
           ...s,
-          workflows: s.workflows.map((w) => (w.id === wf.id ? saved : w)),
+          workflows: isNew
+            ? [...s.workflows, saved]
+            : s.workflows.map((current) => (current.id === wf.id ? saved : current)),
         }))
       } catch {
         markBackend(false)
+        throw new Error('Workflow was not saved because the automation backend is unavailable')
       }
     },
     [markBackend],
@@ -909,13 +871,14 @@ export function useStore() {
 
   const removeWorkflow = useCallback(
     async (id: string) => {
-      setState((s) => ({ ...s, workflows: s.workflows.filter((w) => w.id !== id) }))
-      if (!api.configured()) return
+      if (!api.configured()) throw new Error('VITE_AUTOMATION_URL is not configured')
       try {
         await api.deleteWorkflow(id)
         markBackend(true)
+        setState((s) => ({ ...s, workflows: s.workflows.filter((w) => w.id !== id) }))
       } catch {
         markBackend(false)
+        throw new Error('Workflow was not deleted because the automation backend is unavailable')
       }
     },
     [markBackend],
@@ -925,7 +888,7 @@ export function useStore() {
     (id: string) => {
       const wf = stateRef.current.workflows.find((w) => w.id === id)
       if (!wf) return
-      saveWorkflow({ ...wf, enabled: !wf.enabled }, false)
+      void saveWorkflow({ ...wf, enabled: !wf.enabled }, false)
     },
     [saveWorkflow],
   )
@@ -951,36 +914,12 @@ export function useStore() {
     [markBackend, hydrateRuns],
   )
 
-  // --- legacy automation mutations (kept for offline Automations UI) -----
-
-  const addAutomation = useCallback((a: Omit<Automation, 'id' | 'runs'>) => {
-    setState((s) => ({
-      ...s,
-      automations: [...s.automations, { ...a, id: uid('auto'), runs: 0 }],
-    }))
-  }, [])
-
-  const toggleAutomation = useCallback((id: string) => {
-    setState((s) => ({
-      ...s,
-      automations: s.automations.map((a) =>
-        a.id === id ? { ...a, enabled: !a.enabled } : a,
-      ),
-    }))
-  }, [])
-
-  const removeAutomation = useCallback((id: string) => {
-    setState((s) => ({
-      ...s,
-      automations: s.automations.filter((a) => a.id !== id),
-    }))
-  }, [])
-
-  const resetDemo = useCallback(() => {
+  const clearLocalState = useCallback(() => {
     localStorage.removeItem(KEY)
     localStorage.removeItem(TESTING_SESSION_KEY)
     setState(load())
     setRuns([])
+    setObservations([])
     setTestingRuns([])
     setTestingRun(null)
     setTestingError(null)
@@ -999,14 +938,13 @@ export function useStore() {
     pauseCamera,
     resumeCamera,
     ingestEvents,
-    setIntegrationStatus,
-    addIntegration,
+    observations,
+    ingestObservations,
     refreshWorkflows,
     saveWorkflow,
     removeWorkflow,
     toggleWorkflow,
     testWorkflow,
-    addAutomation,
     testingFile,
     setTestingFile,
     refreshRuns,
@@ -1014,23 +952,11 @@ export function useStore() {
     setTestingError,
     testingResult,
     setTestingResult,
-    toggleAutomation,
-    removeAutomation,
     testingRun,
     startTestingRun,
     finishTestingRun,
-    resetDemo,
+    clearLocalState,
   }
 }
 
 export type Store = ReturnType<typeof useStore>
-
-// Deterministic-ish PRNG so the simulation doesn't rely on Math.random being
-// seeded; good enough to vary demo events.
-let s0 = 0x9e3779b9
-function seededRandom() {
-  s0 ^= s0 << 13
-  s0 ^= s0 >>> 17
-  s0 ^= s0 << 5
-  return ((s0 >>> 0) % 100000) / 100000
-}

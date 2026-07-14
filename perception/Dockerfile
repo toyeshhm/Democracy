@@ -12,7 +12,7 @@
 
 FROM python:3.12-slim
 
-# System libs OpenCV (headless) and torch need at runtime.
+# System libraries OpenCV and torch need at runtime.
 RUN apt-get update && apt-get install -y --no-install-recommends \
         libglib2.0-0 libgl1 libgomp1 \
     && rm -rf /var/lib/apt/lists/*
@@ -38,10 +38,11 @@ RUN pip install --no-cache-dir \
 COPY shared/ /app/shared/
 COPY perception/ /app/perception/
 
-# Pre-download YOLO weights at build time so the first request isn't blocked on
-# a GitHub fetch (and so it works in networks that can't reach github at runtime).
-RUN python -c "from ultralytics import YOLO; YOLO('yolov8s.pt')" \
-    && mv yolov8s.pt /app/yolov8s.pt 2>/dev/null || true
+# Pre-download object + pose weights at build time so the first request isn't
+# blocked on a network fetch (and so runtime can operate without GitHub access).
+RUN python -c "from ultralytics import YOLO; YOLO('yolo11m.pt'); YOLO('yolo11n-pose.pt')" \
+    && (mv yolo11m.pt /app/yolo11m.pt 2>/dev/null || true) \
+    && (mv yolo11n-pose.pt /app/yolo11n-pose.pt 2>/dev/null || true)
 
 EXPOSE 8008
 

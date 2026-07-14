@@ -4,12 +4,29 @@ __pycache__/
 .venv-check/
 venv/
 .env
+.env.*
+!.env.example
+!**/.env.example
 node_modules/
 dist/
 *.tsbuildinfo
 dashboard/vite.config.js
 dashboard/vite.config.d.ts
 .DS_Store
+*.log
+coverage/
+test-results/
+.cache/
+
+# Local agent and browser-test state (the tracked .claude/launch.json remains).
+.claude-flow/
+.playwright-mcp/
+.claude/.proven-config-version
+.claude/proven-config.json
+.claude/security-scans/
+
+# Local visual QA capture, not a product asset.
+pitch-demo-desktop.png
 demo/*.mp4
 demo/*.mov
 snapshots/
@@ -17,7 +34,6 @@ automation/data.db
 automation/.venv/
 # Synthesized voice clips written by the Gradium voice step at runtime.
 automation/audio/
-surfer-h-cli/
 computer-use-agents-demos/
 
 # YOLO model weights — auto-downloaded / baked into the Docker image, not committed.

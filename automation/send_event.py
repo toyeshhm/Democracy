@@ -29,7 +29,7 @@ COUNT_LIKE = re.compile(r"count|traffic|crowd|queue|occupancy")
 def main() -> None:
     p = argparse.ArgumentParser()
     p.add_argument("event_type", help="any snake_case event type slug, e.g. spill, blocked_exit")
-    p.add_argument("--zone", default="zone_a")
+    p.add_argument("--zone", required=True)
     p.add_argument("--count", type=int, default=25)
     p.add_argument("--detail", default=None, help="override the payload detail string")
     p.add_argument("--confidence", type=float, default=0.9)

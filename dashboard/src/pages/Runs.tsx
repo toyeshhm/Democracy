@@ -105,15 +105,6 @@ function RunStatusBadge({ status }: { status: string }) {
 }
 
 function StepRow({ step, last }: { step: RunStep; last: boolean }) {
-  const out = step.output ?? {}
-  // Prefer H's console session viewer — the visual, step-by-step browser replay.
-  // The raw agent_view_url from share_session returns JSON, not the player, so
-  // build the console URL from the session id when we have one (needs the
-  // owner's H login, which is fine for our own dashboard).
-  const sessionId = out.session_id as string | undefined
-  const replay = sessionId
-    ? `https://platform.hcompany.ai/agents/sessions/${sessionId}`
-    : (out.agent_view_url as string) || (out.replay_url as string) || null
   return (
     <div className="flex gap-3">
       <div className="flex flex-col items-center">
@@ -131,17 +122,6 @@ function StepRow({ step, last }: { step: RunStep; last: boolean }) {
           )}
         </div>
         <StepDetail step={step} />
-        {replay && (
-          <a
-            className="mt-1 inline-flex items-center gap-1 rounded-sm text-xs font-medium text-primary hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-            href={replay}
-            target="_blank"
-            rel="noreferrer"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <ExternalLink className="size-3" /> View agent replay
-          </a>
-        )}
       </div>
       <div className="pt-0.5 text-xs text-muted-foreground">
         {step.finished_at && step.started_at
@@ -192,23 +172,6 @@ function StepDetail({ step }: { step: RunStep }) {
     )
   }
 
-  if (step.type === 'h_agent') {
-    // The agent's actual answer is the most useful thing to show.
-    if (out.answer) {
-      return (
-        <div className="text-xs text-muted-foreground">
-          <span className="opacity-70">{String(out.backend ?? 'agent')} · </span>
-          {String(out.answer)}
-        </div>
-      )
-    }
-    const bits: string[] = []
-    if (out.backend) bits.push(String(out.backend))
-    if (out.task) bits.push(String(out.task))
-    if (out.status || out.state) bits.push(`status ${out.status ?? out.state}`)
-    if (out.summary) return <div className="text-xs text-muted-foreground">{String(out.summary)}</div>
-    return <div className="text-xs text-muted-foreground">{bits.join(' · ') || 'agent run'}</div>
-  }
   if (step.type === 'composio') {
     return (
       <div className="text-xs text-muted-foreground">
@@ -223,27 +186,6 @@ function StepDetail({ step }: { step: RunStep }) {
       <div className="text-xs text-muted-foreground">
         {out.expression ? String(out.expression) : 'condition'}
         {out.passed === false ? ' → false (stopped)' : out.passed === true ? ' → true' : ''}
-      </div>
-    )
-  }
-  if (step.type === 'voice') {
-    const audioUrl = out.audio_url as string | undefined
-    const stub = out.stubbed ? (out.unavailable ? ' (unavailable)' : ' (stubbed)') : ''
-    return (
-      <div className="flex flex-col gap-1.5">
-        <div className="text-xs text-muted-foreground">
-          <span className="opacity-70">spoke · </span>
-          {out.text ? String(out.text) : 'voice'}
-          {stub}
-          {out.played ? <span className="opacity-70"> · played aloud</span> : ''}
-        </div>
-        {audioUrl && (
-          <audio controls preload="none" src={audioUrl} className="h-8 w-full max-w-xs">
-            <a href={audioUrl} target="_blank" rel="noreferrer">
-              Play spoken alert
-            </a>
-          </audio>
-        )}
       </div>
     )
   }
@@ -312,16 +254,11 @@ export function RunDetail({
   }
 
   const m = eventMeta(run.event.event_type)
-  const sessionId = run.steps
-    .map((s) => (s.output as Record<string, unknown> | undefined)?.session_id as string | undefined)
-    .find(Boolean)
-  const replay = sessionId ? `https://platform.hcompany.ai/agents/sessions/${sessionId}` : null
-  // Target links the run touched — the pages the agent navigated to and changed
-  // (h_agent `url`) or the MCP endpoint it called (`server_url`).
+  // External endpoints touched by generic MCP workflow steps.
   const affected: string[] = []
   for (const s of run.steps) {
     const o = (s.output ?? {}) as Record<string, unknown>
-    for (const key of ['url', 'server_url'] as const) {
+    for (const key of ['server_url'] as const) {
       const v = o[key]
       if (typeof v === 'string' && v && !affected.includes(v)) affected.push(v)
     }
@@ -357,17 +294,6 @@ export function RunDetail({
             <RunStatusBadge status={run.status} />
           </div>
 
-          {replay && (
-            <a
-              href={replay}
-              target="_blank"
-              rel="noreferrer"
-              className="inline-flex w-fit items-center gap-1.5 rounded-md bg-primary px-3 py-2 text-sm font-medium text-primary-foreground transition hover:bg-primary/90"
-            >
-              <ExternalLink className="size-4" /> Watch agent session (H replay)
-            </a>
-          )}
-
           <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
             {meta.map(([label, value]) => (
               <div key={label} className="rounded-md bg-muted/40 px-3 py-2">
@@ -384,7 +310,7 @@ export function RunDetail({
           <CardContent className="flex flex-col gap-2">
             <div className="text-sm font-semibold">Links this run touched</div>
             <p className="text-xs text-muted-foreground">
-              Pages the agent navigated to and changed — open to verify the result.
+              External workflow endpoints — open to verify the result.
             </p>
             {affected.map((url) => (
               <a

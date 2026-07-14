@@ -120,13 +120,12 @@ export const CATEGORY_LABEL: Record<IntegrationCategory, string> = {
   agent: 'Computer-use agent',
   storage: 'Storage',
   messaging: 'Messaging',
-  voice: 'Voice',
   custom: 'Custom',
 }
 
 export const SOURCE_LABEL: Record<CameraSource, string> = {
   webcam: 'Local webcam',
-  window: 'Night Owl Protect CMS',
+  window: 'Application window',
   screen: 'Screen region',
   rtsp: 'RTSP / IP camera',
   file: 'Video file',

@@ -48,13 +48,16 @@ class _Worker:
 class LiveManager:
     """Owns the set of running live camera workers. Thread-safe."""
 
-    def __init__(self, cfg):
+    def __init__(self, cfg, detector_provider=None):
         self.cfg = cfg
+        self.detector_provider = detector_provider
         self._workers: dict[str, _Worker] = {}
         self._lock = threading.Lock()
 
     def start(self, camera_id: str, source: str, zone: str,
               fps: float = 1.0, events: str = "", min_confidence: float = 0.5) -> dict:
+        if not self.cfg.api_key:
+            raise ValueError("VLM_API_KEY or NVIDIA_API_KEY is required for live analysis")
         with self._lock:
             existing = self._workers.get(camera_id)
             if existing and existing.thread.is_alive() and not existing.stop.is_set():
@@ -75,7 +78,7 @@ class LiveManager:
                 dump=None,
                 automation_url=self.cfg.automation_url,
                 no_save=False,
-                mock=not self.cfg.api_key,
+                mock=False,
                 should_stop=stop.is_set,
             )
             worker = _Worker(
@@ -86,7 +89,11 @@ class LiveManager:
 
             def _run():
                 try:
-                    pipeline.run(self.cfg, args)
+                    pipeline.run(
+                        self.cfg,
+                        args,
+                        detector_provider=self.detector_provider,
+                    )
                 except Exception as e:  # surface, don't crash the server
                     worker.error = str(e)
 

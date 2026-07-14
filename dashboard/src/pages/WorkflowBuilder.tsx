@@ -57,10 +57,8 @@ import {
   ChevronDown,
   Pencil,
   Play,
-  Bot,
   Plug,
   Split,
-  Volume2,
   Wrench,
   Zap,
   Sparkles,
@@ -86,12 +84,10 @@ function cronLabel(cron?: string): string {
 type StepIcon = ComponentType<{ className?: string; size?: number | string }>
 
 const STEP_TYPES: { id: StepType; label: string; icon: StepIcon }[] = [
-  { id: 'h_agent', label: 'H Agent', icon: Bot },
   { id: 'mcp', label: 'MCP tool', icon: Wrench },
   { id: 'inventory_adjust', label: 'Inventory', icon: Wrench },
   { id: 'composio', label: 'Composio', icon: Plug },
   { id: 'condition', label: 'Condition', icon: Split },
-  { id: 'voice', label: 'Voice', icon: Volume2 },
 ]
 
 const STEP_META = Object.fromEntries(STEP_TYPES.map((s) => [s.id, s])) as Record<
@@ -99,16 +95,6 @@ const STEP_META = Object.fromEntries(STEP_TYPES.map((s) => [s.id, s])) as Record
   { id: StepType; label: string; icon: StepIcon }
 >
 
-const H_TASKS = ['google_form', 'ticket', 'custom_url']
-// Preset agents from the H console (platform.hcompany.ai/agents). Custom
-// agents you build there can be referenced by name via the "custom" option.
-const H_AGENTS = [
-  { id: 'h/web-surfer-pro', hint: 'Visual — clicks, forms, dynamic apps' },
-  { id: 'h/web-surfer-flash', hint: 'Visual — faster/cheaper' },
-  { id: 'h/web-scraper-pro', hint: 'Textual — reading-heavy pages' },
-  { id: 'h/web-scraper-flash', hint: 'Textual — faster/cheaper' },
-  { id: 'h/deep-search-pro', hint: 'Research — cited multi-source answer' },
-]
 const COMPOSIO_ACTIONS = ['slack_message', 'drive_upload', 'sheets_append']
 
 const TEMPLATE_VARS =
@@ -120,18 +106,14 @@ const newStepId = () => `s_${Date.now().toString(36)}${(stepSeq++).toString(36)}
 
 function defaultConfig(type: StepType): Record<string, unknown> {
   switch (type) {
-    case 'h_agent':
-      return { agent: 'h/web-surfer-flash', task: 'google_form', url: '', instructions: '' }
     case 'composio':
-      return { action: 'slack_message', channel: '', text: '' }
+      return { action: '', channel: '', text: '' }
     case 'condition':
-      return { expression: 'payload.count > 20' }
-    case 'voice':
-      return { text: '' }
+      return { expression: '' }
     case 'mcp':
       return { server_url: '', tool: '', arguments: {} }
     case 'inventory_adjust':
-      return { sku: 'front-shelf-item', delta: -1 }
+      return { sku: '', delta: 0 }
   }
 }
 
@@ -140,8 +122,8 @@ function blankWorkflow(): Workflow {
     id: `wf_${Date.now().toString(36)}`,
     name: '',
     enabled: true,
-    trigger: { event_type: 'spill', min_confidence: 0.7, cooldown_sec: 300 },
-    steps: [{ id: newStepId(), type: 'h_agent', config: defaultConfig('h_agent') }],
+    trigger: { event_type: '', min_confidence: 0.5, cooldown_sec: 0 },
+    steps: [{ id: newStepId(), type: 'composio', config: defaultConfig('composio') }],
   }
 }
 
@@ -166,9 +148,7 @@ export function WorkflowBuilder({ store }: { store: Store }) {
     <div className="flex flex-col gap-6">
       {store.backendOnline === false && (
         <div className="rounded-lg border border-amber-500/40 bg-amber-500/10 px-4 py-3 text-sm text-amber-800">
-          Automation backend unreachable. Editing local copies. Start it with{' '}
-          <code className="rounded bg-background/50 px-1">uvicorn main:app --port 8000</code> then
-          use Reset demo to sync.
+          Automation backend unreachable. Changes cannot be saved until service access is restored.
         </div>
       )}
 
@@ -277,7 +257,11 @@ export function WorkflowBuilder({ store }: { store: Store }) {
                       variant="ghost"
                       size="icon"
                       className="ml-auto text-muted-foreground hover:text-destructive"
-                      onClick={() => store.removeWorkflow(wf.id)}
+                      onClick={() => {
+                        void store.removeWorkflow(wf.id).catch((error) =>
+                          toast.error(error instanceof Error ? error.message : 'Workflow was not deleted'),
+                        )
+                      }}
                       aria-label="Delete workflow"
                     >
                       <Trash2 className="size-4" />
@@ -296,8 +280,10 @@ export function WorkflowBuilder({ store }: { store: Store }) {
           isNew={editing.isNew}
           onClose={() => setEditing(null)}
           onSave={(wf) => {
-            store.saveWorkflow(wf, editing.isNew)
-            setEditing(null)
+            void store.saveWorkflow(wf, editing.isNew).then(
+              () => setEditing(null),
+              (error) => toast.error(error instanceof Error ? error.message : 'Workflow was not saved'),
+            )
           }}
         />
       )}
@@ -370,8 +356,7 @@ function NewWorkflowDialog({
           </DialogTitle>
           <DialogDescription>
             Describe what should happen when the cameras detect something — the AI
-            builds the workflow (including what to have the H Company agent do), then
-            opens it in the builder for you to review.
+            builds the trigger and action steps, then opens it in the builder for review.
           </DialogDescription>
         </DialogHeader>
 
@@ -382,7 +367,7 @@ function NewWorkflowDialog({
             onKeyDown={(e) => {
               if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) build()
             }}
-            placeholder="e.g. When there's a spill, have an H agent log the time and location to our Google Doc, then alert #facilities on Slack."
+            placeholder="Describe the trigger, conditions, and destination action."
             className="max-h-52 min-h-[7rem] resize-none break-words"
             rows={5}
             autoFocus
@@ -508,9 +493,9 @@ function TestWorkflowDialog({
 }
 
 function SendTestEventDialog({ onClose }: { onClose: () => void }) {
-  const [eventType, setEventType] = useState('spill')
-  const [zone, setZone] = useState('zone_a')
-  const [confidence, setConfidence] = useState(0.9)
+  const [eventType, setEventType] = useState('')
+  const [zone, setZone] = useState('')
+  const [confidence, setConfidence] = useState(0.5)
   const [count, setCount] = useState('')
   const [busy, setBusy] = useState(false)
 
@@ -521,7 +506,7 @@ function SendTestEventDialog({ onClose }: { onClose: () => void }) {
     const n = Number(count)
     const payload: Record<string, unknown> = count.trim() && !Number.isNaN(n)
       ? { count: n }
-      : { detail: `${eventMeta(eventType).label} detected (test)` }
+      : {}
     const event: AppEvent = {
       event_id: `evt_${Date.now().toString(36)}${Math.floor(Math.random() * 1e6).toString(36)}`,
       event_type: eventType.trim(),
@@ -577,19 +562,19 @@ function SendTestEventDialog({ onClose }: { onClose: () => void }) {
                   e.target.value.toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_+|_+$/g, ''),
                 )
               }
-              placeholder="or a custom type, e.g. foot_traffic"
+              placeholder="Event type"
             />
           </div>
           <div className="grid grid-cols-2 gap-3">
             <Field label="Zone">
-              <Input value={zone} onChange={(e) => setZone(e.target.value)} placeholder="zone_a" />
+              <Input value={zone} onChange={(e) => setZone(e.target.value)} placeholder="Location identifier" />
             </Field>
             <Field label="Count (optional)" hint="for count-type events">
               <Input
                 type="number"
                 value={count}
                 onChange={(e) => setCount(e.target.value)}
-                placeholder="e.g. 25"
+                placeholder="Numeric value"
               />
             </Field>
           </div>
@@ -619,12 +604,11 @@ function SendTestEventDialog({ onClose }: { onClose: () => void }) {
 }
 
 function stepSummary(s: WorkflowStep): string {
-  if (s.type === 'h_agent') return `H: ${(s.config.task as string) ?? 'agent'}`
   if (s.type === 'mcp') return `MCP: ${(s.config.tool as string) || 'tool'}`
   if (s.type === 'composio') return String(s.config.action ?? 'composio')
   if (s.type === 'condition') return 'if …'
   if (s.type === 'inventory_adjust') return `Stock: ${String(s.config.sku ?? 'SKU')} ${Number(s.config.delta ?? -1)}`
-  return 'voice'
+  return String(s.type)
 }
 
 function clone<T>(v: T): T {
@@ -680,7 +664,7 @@ function TriggerNode({ data, selected }: NodeProps) {
 function StepNode({ data, selected }: NodeProps) {
   const step = (data as { step: WorkflowStep }).step
   const meta = STEP_META[step.type]
-  const Ico = meta?.icon ?? Bot
+  const Ico = meta?.icon ?? Zap
   return (
     <div
       className={cn(
@@ -1166,72 +1150,6 @@ function StepConfig({
 }) {
   const cfg = step.config as Record<string, string>
 
-  if (step.type === 'h_agent') {
-    const agent = cfg.agent ?? 'h/web-surfer-flash'
-    const isPreset = H_AGENTS.some((a) => a.id === agent)
-    return (
-      <div className="flex flex-col gap-4">
-        <Field label="Agent" hint="Which H agent runs this step. Presets from the H console, or a custom one you built there.">
-          <Select
-            value={isPreset ? agent : '__custom__'}
-            onValueChange={(v) => onConfig('agent', v === '__custom__' ? '' : v)}
-          >
-            <SelectTrigger>
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent>
-              {H_AGENTS.map((a) => (
-                <SelectItem key={a.id} value={a.id}>
-                  {a.id} — {a.hint}
-                </SelectItem>
-              ))}
-              <SelectItem value="__custom__">Custom agent…</SelectItem>
-            </SelectContent>
-          </Select>
-        </Field>
-        {!isPreset && (
-          <Field label="Custom agent name" hint="Name of an agent you built at platform.hcompany.ai/agents">
-            <Input
-              value={agent}
-              onChange={(e) => onConfig('agent', e.target.value)}
-              placeholder="h/my-incident-filer"
-            />
-          </Field>
-        )}
-        <Field label="Task kind">
-          <Select value={cfg.task ?? 'google_form'} onValueChange={(v) => onConfig('task', v)}>
-            <SelectTrigger>
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent>
-              {H_TASKS.map((t) => (
-                <SelectItem key={t} value={t}>
-                  {t}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-        </Field>
-        <Field label="Target URL">
-          <Input
-            value={cfg.url ?? ''}
-            onChange={(e) => onConfig('url', e.target.value)}
-            placeholder="https://forms.gle/…"
-          />
-        </Field>
-        <div className="flex flex-col gap-2">
-          <Label>Instructions</Label>
-          <Textarea
-            value={cfg.instructions ?? ''}
-            onChange={(e) => onConfig('instructions', e.target.value)}
-            placeholder="Fill the incident form: location={{event.location}}…"
-          />
-          <TemplateHint />
-        </div>
-      </div>
-    )
-  }
-
   if (step.type === 'composio') {
     const action = cfg.action ?? 'slack_message'
     return (
@@ -1256,7 +1174,7 @@ function StepConfig({
               <Input
                 value={cfg.channel ?? ''}
                 onChange={(e) => onConfig('channel', e.target.value)}
-                placeholder="#facilities-alerts"
+                placeholder="Destination channel"
               />
             </Field>
             <div className="flex flex-col gap-2">
@@ -1347,16 +1265,5 @@ function StepConfig({
     )
   }
 
-  // voice
-  return (
-    <div className="flex flex-col gap-2">
-      <Label>Text to speak</Label>
-      <Textarea
-        value={cfg.text ?? ''}
-        onChange={(e) => onConfig('text', e.target.value)}
-        placeholder="Spill detected in {{event.location}}"
-      />
-      <TemplateHint />
-    </div>
-  )
+  return null
 }

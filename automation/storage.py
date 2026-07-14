@@ -1,9 +1,4 @@
-"""SQLite persistence for events, workflows, runs.
-
-Rows store the full JSON body as TEXT — schema evolution is free and we
-never fight the ORM at a hackathon. One connection per operation keeps it
-thread/async safe enough for our traffic.
-"""
+"""SQLite persistence for events, workflows, runs, and inventory."""
 
 import json
 import os
@@ -46,16 +41,56 @@ def init() -> None:
             workflow_id TEXT NOT NULL, location TEXT NOT NULL,
             claimed_at REAL NOT NULL, PRIMARY KEY (workflow_id, location)
         )""")
+        c.execute("""CREATE TABLE IF NOT EXISTS app_migrations (
+            id TEXT PRIMARY KEY, applied REAL NOT NULL
+        )""")
+
+
+def remove_legacy_seed_data() -> None:
+    """Delete only records that shipped as built-in demo data.
+
+    This migration is intentionally limited to stable legacy identifiers so
+    production-created workflows, events, runs, and inventory remain intact.
+    """
+    workflow_ids = (
+        "wf_spill_incident",
+        "wf_occupancy",
+        "wf_busy_zone",
+        "wf_stock_update",
+        "wf_spill_voice",
+    )
+    migration_id = "remove_legacy_seed_data_v1"
+    with _conn() as c:
+        already_applied = c.execute(
+            "SELECT 1 FROM app_migrations WHERE id = ?", (migration_id,)
+        ).fetchone()
+        if already_applied:
+            return
+        placeholders = ",".join("?" for _ in workflow_ids)
+        c.execute(f"DELETE FROM workflows WHERE id IN ({placeholders})", workflow_ids)
+        c.execute(f"DELETE FROM cooldown_claims WHERE workflow_id IN ({placeholders})", workflow_ids)
+        c.execute("DELETE FROM inventory_adjustments WHERE sku = ?", ("front-shelf-item",))
+        c.execute("DELETE FROM inventory_items WHERE sku = ?", ("front-shelf-item",))
+        c.execute(
+            "INSERT INTO app_migrations (id, applied) VALUES (?, ?)",
+            (migration_id, time.time()),
+        )
 
 
 # --- events ---------------------------------------------------------------
 
-def insert_event(event: dict) -> None:
+def insert_event(event: dict) -> bool:
+    """Persist an event once and report whether this call inserted it.
+
+    Event IDs are the idempotency key.  Keeping the original row intact makes
+    retries safe even if a later retry contains different payload data.
+    """
     with _conn() as c:
-        c.execute(
-            "INSERT OR REPLACE INTO events VALUES (?, ?, ?)",
+        cur = c.execute(
+            "INSERT OR IGNORE INTO events VALUES (?, ?, ?)",
             (event["event_id"], json.dumps(event), time.time()),
         )
+    return cur.rowcount > 0
 
 
 def list_events(limit: int = 50) -> list[dict]:

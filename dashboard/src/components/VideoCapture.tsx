@@ -1,38 +1,54 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import type { AppEvent, Camera, EventType } from '../types'
-import type { Store } from '../store'
+import type { AppEvent, Camera, EventType, TrackedObject, TrackingSummary } from '../types'
+import {
+  eventIdentity,
+  mergeObservationEvents,
+  observationDisplayLabel,
+  type Store,
+} from '../store'
 import { eventMeta } from '../constants'
 import { Button } from '@/components/ui/button'
+import { Input } from '@/components/ui/input'
 import { Badge } from '@/components/ui/badge'
 import { EventIcon } from './ui-kit'
 import { Upload, Loader2, Video, Camera as CameraIcon, Play, Check } from 'lucide-react'
 import { cn } from '@/lib/utils'
-import { api, cameraSnapshotUrl } from '../api'
+import { api, cameraSnapshotUrl, PERCEPTION_URL } from '../api'
 import { LiveCameraStream, type LiveDetectionBox } from './LiveCameraStream'
-import { DetectionOverlay } from './DetectionOverlay'
+import {
+  DetectionOverlay,
+  LIVE_TRACK_DISPLAY_OPTIONS,
+  tracksToDetectionBoxes,
+} from './DetectionOverlay'
+import {
+  detectBrowserHands,
+  type ClientHandDetection,
+} from '../vision/handLandmarker'
 
-const PERCEPTION_URL =
-  (import.meta.env.VITE_PERCEPTION_URL as string | undefined) ?? 'http://localhost:8008'
 const DETECT_TIMEOUT_MS = 20000
+const LOCAL_CAMERA_LOCATION = 'local_camera'
 
 interface DetectResult {
   kind?: 'image' | 'video'
   model: string
-  mock: boolean
+  mock?: boolean
   frames_analyzed?: number
   objects?: Array<{
     phrase: string
     confidence: number
     boxes: number[][]
   }>
+  tracks?: TrackedObject[]
+  tracking?: TrackingSummary
+  observations?: Record<string, unknown>[]
   events?: Record<string, unknown>[]
 }
 
 // A self-contained "insert a video" tile: upload a file, pick a live perception
 // camera, or use the browser's own camera, then run real detection through the
 // perception service. Any events it produces are posted to the automation
-// service; the run IDs those start are handed back via `onRunsStarted` so the
-// caller (Overview) can spin up the live agent viewer.
+// service; the run IDs those start are handed back via `onRunsStarted` so a
+// caller can track the resulting workflows.
 export function VideoCapture({
   store,
   onRunsStarted,
@@ -55,12 +71,18 @@ export function VideoCapture({
   const [liveStreaming, setLiveStreaming] = useState(false)
   const [liveBoxes, setLiveBoxes] = useState<LiveDetectionBox[]>([])
   const latestMjpegFrameRef = useRef<Blob | null>(null)
-  const analyzedMjpegFrameRef = useRef<Blob | null>(null)
+  const trackedMjpegFrameRef = useRef<Blob | null>(null)
+  const trackingSequenceRef = useRef(0)
+  const analysisGenerationRef = useRef(0)
+  const trackingSessionRef = useRef(
+    globalThis.crypto?.randomUUID?.() ?? `session_${Date.now().toString(36)}`,
+  )
 
   // Browser-camera source (getUserMedia — real permission prompt).
   const [browserStream, setBrowserStream] = useState<MediaStream | null>(null)
   const [browserError, setBrowserError] = useState<string | null>(null)
   const videoRef = useRef<HTMLVideoElement>(null)
+  const trackingCanvasRef = useRef<HTMLCanvasElement | null>(null)
   const mountedRef = useRef(true)
   const browserStreamRef = useRef<MediaStream | null>(null)
   useEffect(() => {
@@ -81,6 +103,8 @@ export function VideoCapture({
     [store.cameras],
   )
   const [cameraId, setCameraId] = useState('')
+  const [zone, setZone] = useState('')
+  const selectedCameraZone = liveCameras.find((camera) => camera.id === cameraId)?.zone
   useEffect(() => {
     if (!cameraId && liveCameras.length) setCameraId(liveCameras[0].id)
     if (cameraId && !liveCameras.some((camera) => camera.id === cameraId)) {
@@ -92,7 +116,16 @@ export function VideoCapture({
 
   useEffect(() => {
     setLiveBoxes([])
-  }, [cameraId])
+    if (selectedCameraZone) setZone(selectedCameraZone)
+  }, [cameraId, selectedCameraZone])
+
+  useEffect(() => {
+    analysisGenerationRef.current += 1
+    trackingSequenceRef.current = 0
+    trackingSessionRef.current =
+      globalThis.crypto?.randomUUID?.() ?? `session_${Date.now().toString(36)}`
+    setLiveBoxes([])
+  }, [browserStream, liveStreaming, cameraId])
 
   const receiveMjpegFrame = useCallback((blob: Blob) => {
     latestMjpegFrameRef.current = blob
@@ -156,33 +189,87 @@ export function VideoCapture({
     })
   }, [])
 
-  const captureBrowserFrame = useCallback(async (): Promise<File | null> => {
+  const captureBrowserFrame = useCallback(async (tracking = false): Promise<File | null> => {
     const video = videoRef.current
     if (!video || video.readyState < 2 || !video.videoWidth) return null
-    const canvas = document.createElement('canvas')
-    canvas.width = video.videoWidth
-    canvas.height = video.videoHeight
+    const canvas = tracking
+      ? (trackingCanvasRef.current ?? document.createElement('canvas'))
+      : document.createElement('canvas')
+    if (tracking) trackingCanvasRef.current = canvas
+    const scale = tracking ? Math.min(1, 640 / video.videoWidth) : 1
+    canvas.width = Math.max(1, Math.round(video.videoWidth * scale))
+    canvas.height = Math.max(1, Math.round(video.videoHeight * scale))
     const ctx = canvas.getContext('2d')
     if (!ctx) return null
-    ctx.drawImage(video, 0, 0)
-    const blob = await new Promise<Blob | null>((r) => canvas.toBlob(r, 'image/jpeg', 0.85))
+    ctx.drawImage(video, 0, 0, canvas.width, canvas.height)
+    const blob = await new Promise<Blob | null>((r) =>
+      canvas.toBlob(r, 'image/jpeg', tracking ? 0.65 : 0.85),
+    )
     if (!blob) return null
-    return new File([blob], 'browser-frame.jpg', { type: 'image/jpeg' })
+    return new File(
+      [blob],
+      tracking ? 'browser-tracking-frame.jpg' : 'browser-frame.jpg',
+      { type: 'image/jpeg' },
+    )
   }, [])
 
+  const trackFrame = useCallback(async (
+    target: File,
+    location: string,
+    sourceId: string,
+    clientDetections: ClientHandDetection[] = [],
+  ) => {
+    if (!PERCEPTION_URL) return
+    const generation = analysisGenerationRef.current
+    const fd = new FormData()
+    fd.append('file', target)
+    fd.append('zone', location)
+    fd.append('source_id', `${sourceId}:${trackingSessionRef.current}`)
+    fd.append('frame_seq', String(++trackingSequenceRef.current))
+    if (clientDetections.length) {
+      fd.append('client_detections', JSON.stringify(clientDetections))
+    }
+    const res = await fetch(`${PERCEPTION_URL}/track`, {
+      method: 'POST',
+      body: fd,
+      signal: AbortSignal.timeout(10000),
+    })
+    if (!res.ok) {
+      const failure = await res.json().catch(() => ({})) as { error?: string; detail?: string }
+      throw new Error(failure.error || failure.detail || `Tracking failed with HTTP ${res.status}`)
+    }
+    const payload = (await res.json()) as DetectResult
+    if (generation !== analysisGenerationRef.current || payload.tracking?.stale_frame) return
+    setLiveBoxes(tracksToDetectionBoxes(payload.tracks ?? [], LIVE_TRACK_DISPLAY_OPTIONS))
+    const observations = parseEvents(payload.observations ?? [])
+    if (observations.length) {
+      store.ingestObservations(observations)
+      setLastEvents((current) => mergeObservationEvents(current, observations, 8))
+    }
+    setSummary(
+      `Tracking ${payload.tracking?.active_tracks ?? 0} regions · ${payload.tracking?.moving_tracks ?? 0} moving`,
+    )
+  }, [store])
+
   const detect = useCallback(
-    async (target: File, live = false) => {
+    async (target: File, live = false, locationOverride?: string, sourceId?: string) => {
+      const generation = analysisGenerationRef.current
       const targetIsVideo = target.type.startsWith('video/')
       setBusy(true)
       setError(null)
       if (!live) onRunsStarted([])
       const runIds: string[] = []
       try {
+        if (!PERCEPTION_URL) throw new Error('VITE_PERCEPTION_URL is not configured')
         const fd = new FormData()
         fd.append('file', target)
         fd.append('events', '') // discovery mode — let the model find events
-        fd.append('zone', 'zone_a')
+        const location = (locationOverride ?? zone).trim()
+        if (!location) throw new Error('A location identifier is required for uploaded media')
+        fd.append('zone', location)
+        if (sourceId) fd.append('source_id', `${sourceId}:${trackingSessionRef.current}`)
         fd.append('min_confidence', '0.5')
+        if (live) fd.append('update_tracking', 'false')
         const endpoint = targetIsVideo ? '/detect_video' : '/detect'
         if (targetIsVideo) {
           const dur = videoDuration ?? 0
@@ -200,14 +287,20 @@ export function VideoCapture({
           throw new Error(failure.error || failure.detail || `Detection failed with HTTP ${res.status}`)
         }
         const payload = (await res.json()) as DetectResult
-        if (live) setLiveBoxes(parseLiveBoxes(payload.objects ?? []))
+        if (live && generation !== analysisGenerationRef.current) return
         const events = parseEvents(payload.events ?? [])
-        setLastEvents(events)
-        setSummary(events.length
-          ? `Detected ${events.length} event${events.length > 1 ? 's' : ''}${payload.mock ? ' (mock model)' : ''}`
-          : live
-            ? `Monitoring · ${(payload.objects ?? []).reduce((n, object) => n + object.boxes.length, 0)} objects tracked`
-            : 'No actionable events found.')
+        const observations = parseEvents(payload.observations ?? [])
+        setLastEvents(mergeObservationEvents([], [...events, ...observations], 8))
+        if (events.length) {
+          setSummary(`Detected ${events.length} actionable event${events.length > 1 ? 's' : ''}${payload.mock ? ' (mock model)' : ''}`)
+        } else if (!live) {
+          setSummary(
+            observations.length
+              ? observations[0].payload?.detail?.toString() ?? 'Objects tracked.'
+              : 'No actionable events found.',
+          )
+        }
+        if (observations.length) store.ingestObservations(observations)
         if (events.length) {
           store.ingestEvents(events)
           if (api.configured()) {
@@ -233,19 +326,56 @@ export function VideoCapture({
         } else if (e instanceof TypeError) {
           setError(`Could not reach the perception service at ${PERCEPTION_URL}. Start it with: python -m perception.server`)
         } else {
-          setError(`${e instanceof Error ? e.message : 'Detection failed'}. Retrying with the next frame…`)
+          const message = e instanceof Error ? e.message : 'Detection failed'
+          setError(live ? `${message}. Retrying with the next frame…` : message)
         }
       } finally {
-        setBusy(false)
+        if (!live || generation === analysisGenerationRef.current) setBusy(false)
       }
     },
-    [videoDuration, store, onRunsStarted],
+    [videoDuration, store, onRunsStarted, zone],
   )
 
   const detectRef = useRef(detect)
   useEffect(() => {
     detectRef.current = detect
   }, [detect])
+
+  const trackFrameRef = useRef(trackFrame)
+  useEffect(() => {
+    trackFrameRef.current = trackFrame
+  }, [trackFrame])
+
+  // Fast local tracking is independent of the slower NVIDIA analysis loop.
+  useEffect(() => {
+    if (!browserStream) return
+    let cancelled = false
+    ;(async () => {
+      while (!cancelled) {
+        const clientHands = videoRef.current
+          ? await detectBrowserHands(videoRef.current)
+          : []
+        const frame = await captureBrowserFrame(true)
+        if (cancelled) break
+        if (frame) {
+          try {
+            await trackFrameRef.current(
+              frame,
+              zone.trim() || LOCAL_CAMERA_LOCATION,
+              'browser',
+              clientHands,
+            )
+          } catch (trackingError) {
+            if (!cancelled) {
+              setError(`Live tracking failed: ${trackingError instanceof Error ? trackingError.message : String(trackingError)}`)
+            }
+          }
+        }
+        await new Promise((resolve) => setTimeout(resolve, frame ? 40 : 60))
+      }
+    })()
+    return () => { cancelled = true }
+  }, [browserStream, captureBrowserFrame, zone])
 
   // Opening the browser webcam is itself the start action: keep the <video>
   // live and analyze freshly rendered frames continuously until Stop camera.
@@ -257,7 +387,12 @@ export function VideoCapture({
         const frame = await captureBrowserFrame()
         if (cancelled) break
         if (frame) {
-          await detectRef.current(frame, true)
+          await detectRef.current(
+            frame,
+            true,
+            zone.trim() || LOCAL_CAMERA_LOCATION,
+            'browser',
+          )
         }
         // Match the MJPEG sampler cadence and avoid a tight loop if a mocked or
         // unusually fast detector resolves immediately.
@@ -267,39 +402,48 @@ export function VideoCapture({
     return () => {
       cancelled = true
     }
-  }, [browserStream, captureBrowserFrame])
+  }, [browserStream, captureBrowserFrame, zone])
 
   useEffect(() => {
     if (!liveStreaming || !cameraId) return
     let cancelled = false
-    latestMjpegFrameRef.current = null
-    analyzedMjpegFrameRef.current = null
+    trackedMjpegFrameRef.current = null
     ;(async () => {
       while (!cancelled) {
         const blob = latestMjpegFrameRef.current
-        if (!blob || blob === analyzedMjpegFrameRef.current) {
-          await new Promise((resolve) => setTimeout(resolve, 50))
+        if (!blob || blob === trackedMjpegFrameRef.current) {
+          await new Promise((resolve) => setTimeout(resolve, 40))
           continue
         }
-        analyzedMjpegFrameRef.current = blob
-        await detectRef.current(
-          new File([blob], `camera-${cameraId}-mjpeg-frame.jpg`, {
-            type: blob.type || 'image/jpeg',
-          }),
-          true,
-        )
+        trackedMjpegFrameRef.current = blob
+        const cameraLocation = liveCameras.find((camera) => camera.id === cameraId)?.zone
+        if (!cameraLocation) break
+        try {
+          await trackFrameRef.current(
+            new File([blob], `camera-${cameraId}-tracking-frame.jpg`, { type: blob.type || 'image/jpeg' }),
+            cameraLocation,
+            cameraId,
+          )
+        } catch (trackingError) {
+          if (!cancelled) {
+            setError(`Live tracking failed: ${trackingError instanceof Error ? trackingError.message : String(trackingError)}`)
+          }
+        }
       }
     })()
-    return () => {
-      cancelled = true
-    }
-  }, [cameraId, liveStreaming])
+    return () => { cancelled = true }
+  }, [cameraId, liveStreaming, liveCameras])
 
   const grabAndDetect = useCallback(async () => {
     // Prefer browser camera if active, then a live perception camera.
     if (browserStream) {
       const frame = await captureBrowserFrame()
-      if (frame) await detect(frame)
+      if (frame) await detect(
+        frame,
+        false,
+        zone.trim() || LOCAL_CAMERA_LOCATION,
+        'browser',
+      )
       return
     }
     const cam = liveCameras.find((c) => c.id === cameraId)
@@ -308,13 +452,18 @@ export function VideoCapture({
       const res = await fetch(`${cameraSnapshotUrl(cam.id)}?t=${Date.now()}`)
       if (!res.ok) throw new Error(`snapshot ${res.status}`)
       const blob = await res.blob()
-      await detect(new File([blob], `camera-${cam.id}.jpg`, { type: blob.type || 'image/jpeg' }))
+      await detect(
+        new File([blob], `camera-${cam.id}.jpg`, { type: blob.type || 'image/jpeg' }),
+        false,
+        cam.zone,
+        cam.id,
+      )
     } catch (e) {
       setError(`Could not grab a frame from ${cam.name}: ${e instanceof Error ? e.message : String(e)}`)
     }
   }, [browserStream, captureBrowserFrame, liveCameras, cameraId, detect])
 
-  const canRunFile = !!file && !busy
+  const canRunFile = !!file && !!zone.trim() && !busy
   const canGrab = (!!browserStream || !!cameraId) && !busy
 
   return (
@@ -358,7 +507,7 @@ export function VideoCapture({
               data-testid="browser-camera-preview"
               className="block max-h-72 max-w-full object-contain"
             />
-            <DetectionOverlay mediaRef={videoRef} boxes={liveBoxes} />
+            <DetectionOverlay mediaRef={videoRef} boxes={liveBoxes} compact />
           </div>
         ) : preview && isVideo ? (
           <video
@@ -388,6 +537,13 @@ export function VideoCapture({
       </div>
 
       {/* Source controls */}
+      <Input
+        value={zone}
+        onChange={(event) => setZone(event.target.value)}
+        placeholder="Optional label — local camera is identified automatically"
+        aria-label="Location identifier"
+      />
+
       <div className="flex flex-wrap items-center gap-2">
         {file && (
           <Button variant="olive" size="sm" disabled={!canRunFile} onClick={() => detect(file)}>
@@ -428,6 +584,7 @@ export function VideoCapture({
             <Button
               variant={liveStreaming ? 'olive' : 'secondary'}
               size="sm"
+              disabled={!cameraId}
               onClick={() => {
                 stopBrowserCamera()
                 setFile(null)
@@ -475,9 +632,9 @@ export function VideoCapture({
           {lastEvents.map((e) => {
             const m = eventMeta(e.event_type)
             return (
-              <Badge key={e.event_id} variant="outline" className="gap-1" style={{ color: m.color, borderColor: `${m.color}40` }}>
+              <Badge key={eventIdentity(e)} variant="outline" className="gap-1" style={{ color: m.color, borderColor: `${m.color}40` }}>
                 <EventIcon type={e.event_type} className="size-3" />
-                {m.label}
+                {observationDisplayLabel(e) ?? m.label}
               </Badge>
             )
           })}

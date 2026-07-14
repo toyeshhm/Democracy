@@ -6,7 +6,7 @@ describe('LiveCameraStream', () => {
   beforeEach(() => vi.useFakeTimers())
   afterEach(() => vi.useRealTimers())
 
-  it('displays MJPEG continuously and samples its current frame every 500ms', async () => {
+  it('displays MJPEG continuously and samples its current frame every 120ms', async () => {
     const frame = new Blob(['jpeg'], { type: 'image/jpeg' })
     const drawImage = vi.fn()
     vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue({ drawImage } as never)
@@ -18,7 +18,7 @@ describe('LiveCameraStream', () => {
     Object.defineProperty(image, 'naturalWidth', { value: 1280 })
     Object.defineProperty(image, 'naturalHeight', { value: 720 })
 
-    await act(async () => vi.advanceTimersByTime(499))
+    await act(async () => vi.advanceTimersByTime(119))
     expect(onFrame).not.toHaveBeenCalled()
     await act(async () => vi.advanceTimersByTime(1))
 
@@ -46,7 +46,7 @@ describe('LiveCameraStream', () => {
 
     const overlay = screen.getByTestId('live-detection-overlay')
     expect(overlay).toHaveStyle({ width: '640px', height: '360px' })
-    expect(screen.getByText('person 92%').parentElement).toHaveStyle({
+    expect(screen.getByText('Person').parentElement).toHaveStyle({
       left: '10%', top: '20%', width: '50%', height: '60%',
     })
   })

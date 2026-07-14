@@ -1,0 +1,17 @@
+# Optional slow semantic/sliced-inference lane (Python 3.12).
+#
+# Deliberately install plain SAHI, not `sahi[all]`: the `all` extra pulls in
+# multiple detector runtimes. Run this lane on sampled keyframes, never in the
+# synchronous /track request path. It uses opencv-python and must not share an
+# environment with another OpenCV wheel variant.
+
+click==8.4.2
+fire==0.7.1
+numpy==2.5.1
+opencv-python==5.0.0.93
+pillow==12.3.0
+PyYAML==6.0.3
+requests==2.34.2
+sahi==0.12.1
+shapely==2.1.2
+tqdm==4.68.4

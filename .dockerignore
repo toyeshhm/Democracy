@@ -1,3 +1,8 @@
+.env
+.env.*
+**/.env
+**/.env.*
+!**/.env.example
 **/.venv
 **/__pycache__
 **/*.pyc
@@ -6,7 +11,6 @@ dashboard/dist
 sample_data
 snapshots
 demo
-nemoclaw
 tasks
 *.mp4
 *.pt

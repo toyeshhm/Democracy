@@ -1,0 +1,27 @@
+# Isolated MediaPipe hand-worker lane (Python 3.12).
+#
+# NEVER install this beside requirements-tracking.txt, requirements-sahi.txt,
+# or the current perception service. MediaPipe requires opencv-contrib-python;
+# installing two OpenCV wheel variants corrupts their shared `cv2` namespace.
+# MediaPipe 0.10.35 publishes macOS arm64 and Linux x86_64 wheels, but no Linux
+# arm64 wheel. Keep the existing pose-based fallback on unsupported hosts.
+
+absl-py==2.5.0
+certifi==2026.6.17
+cffi==2.1.0
+contourpy==1.3.3
+cycler==0.12.1
+flatbuffers==25.12.19
+fonttools==4.63.0
+kiwisolver==1.5.0
+matplotlib==3.11.0
+mediapipe==0.10.35
+numpy==2.5.1
+opencv-contrib-python==5.0.0.93
+packaging==26.2
+pillow==12.3.0
+pycparser==3.0
+pyparsing==3.3.2
+python-dateutil==2.9.0.post0
+six==1.17.0
+sounddevice==0.5.5

@@ -53,7 +53,7 @@ export default function App() {
   const [selectedRunId, setSelectedRunId] = useState<string | null>(null)
   const selectedRun = selectedRunId ? store.runs.find((r) => r.id === selectedRunId) : undefined
   const { title, sub } = selectedRunId
-    ? { title: 'Run detail', sub: 'Full step-by-step execution and agent session' }
+    ? { title: 'Run detail', sub: 'Full step-by-step workflow execution' }
     : TITLES[view]
 
   const setViewWithStorage = (nextView: View) => {
@@ -105,8 +105,8 @@ export default function App() {
               <StatusDot status={store.live ? 'live' : 'offline'} />
               {store.live ? 'Live' : 'Go live'}
             </Button>
-            <Button variant="ghost" size="sm" onClick={store.resetDemo}>
-              Reset demo
+            <Button variant="ghost" size="sm" onClick={store.clearLocalState}>
+              Clear local cache
             </Button>
           </div>
         </header>

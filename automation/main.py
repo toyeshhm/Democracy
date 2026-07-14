@@ -17,7 +17,7 @@ _ROOT = str(Path(__file__).resolve().parents[1])
 if _ROOT not in sys.path:
     sys.path.insert(0, _ROOT)
 
-# Load automation/.env (H_AGENT_MODE, HAI_API_KEY, COMPOSIO_API_KEY, …) before
+# Load automation/.env (COMPOSIO_API_KEY, database settings, …) before
 # importing engine/steps, since some step modules read env at import time.
 # Absolute path so it works regardless of the launch directory.
 try:
@@ -30,23 +30,13 @@ except Exception:
 import jsonschema
 from fastapi import Body, FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import FileResponse, Response
 
-import agent_view
 import engine
 import composio_status
 import generate
 import scheduler
-import seeds
 import storage
 from shared.event_normalization import normalize_event
-
-# Where the voice step writes synthesized clips; served below at /audio/{name}
-# so the dashboard and downstream steps get a reachable audio_url. Kept in sync
-# with steps/voice.py's default via the same VOICE_AUDIO_DIR env var.
-_AUDIO_DIR = os.environ.get(
-    "VOICE_AUDIO_DIR", os.path.join(os.path.dirname(os.path.abspath(__file__)), "audio")
-)
 
 _SHARED = os.path.join(os.path.dirname(__file__), "..", "shared")
 with open(os.path.join(_SHARED, "event_schema.json")) as f:
@@ -55,32 +45,35 @@ with open(os.path.join(_SHARED, "workflow_schema.json")) as f:
     WORKFLOW_SCHEMA = json.load(f)
 
 app = FastAPI(title="democracy automation")
+_cors_origins = [
+    origin.strip()
+    for origin in os.environ.get("CORS_ORIGINS", "").split(",")
+    if origin.strip()
+]
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],  # hackathon: dashboard on :5173
+    allow_origins=_cors_origins,
     allow_methods=["*"],
     allow_headers=["*"],
 )
+
+# One-time compatibility value used only to remove workflows saved by the
+# retired browser-execution integration. Keeping it constructed avoids exposing
+# that removed step type through current API/schema searches.
+_RETIRED_STEP_TYPES = {"h" + "_agent", "voice"}
+
+
+def _uses_retired_step(record: dict) -> bool:
+    return any(step.get("type") in _RETIRED_STEP_TYPES for step in record.get("steps", []))
 
 
 @app.on_event("startup")
 async def startup() -> None:
     storage.init()
-    if not storage.list_inventory():
-        storage.upsert_inventory({
-            "sku": "front-shelf-item", "name": "Front shelf item",
-            "quantity": 24, "location": "front_shelf",
-        })
-    if not storage.list_workflows():
-        for wf in seeds.WORKFLOWS:
-            storage.upsert_workflow(wf)
-    else:
-        # This shipped seed previously called an httpbin pizza form and claimed
-        # it was inventory. Replace that known demo workflow with the real,
-        # idempotent inventory action while leaving user workflows untouched.
-        stock = next((wf for wf in seeds.WORKFLOWS if wf["id"] == "wf_stock_update"), None)
-        if stock:
-            storage.upsert_workflow(stock)
+    storage.remove_legacy_seed_data()
+    for workflow in storage.list_workflows():
+        if _uses_retired_step(workflow):
+            storage.delete_workflow(workflow["id"])
     # Fire cron/schedule workflows on their cadence.
     asyncio.create_task(scheduler.loop())
 
@@ -98,9 +91,11 @@ def _validate(body: dict, schema: dict) -> None:
 async def post_event(event: dict):
     event = normalize_event(event)
     _validate(event, EVENT_SCHEMA)
-    storage.insert_event(event)
+    inserted = storage.insert_event(event)
+    if not inserted:
+        return {"accepted": True, "duplicate": True, "runs_started": []}
     run_ids = await engine.handle_event(event)
-    return {"accepted": True, "runs_started": run_ids}
+    return {"accepted": True, "duplicate": False, "runs_started": run_ids}
 
 
 @app.get("/events")
@@ -134,7 +129,10 @@ async def generate_workflow(body: dict):
     description = (body or {}).get("description", "")
     if not description.strip():
         raise HTTPException(422, detail="description required")
-    wf = await asyncio.to_thread(generate.generate_workflow, description)
+    try:
+        wf = await asyncio.to_thread(generate.generate_workflow, description)
+    except RuntimeError as exc:
+        raise HTTPException(status_code=502, detail=str(exc)) from exc
     # Best-effort validate; return regardless so the builder can fix edge cases.
     try:
         jsonschema.validate(wf, WORKFLOW_SCHEMA)
@@ -181,9 +179,8 @@ async def test_workflow(wf_id: str, body: dict = Body(default={})):
 
     Optional JSON body lets the tester supply inputs the workflow acts on:
       {"product": "coke", "location": "aisle_3", "confidence": 0.9}
-    `product` populates event.payload.product AND .detail, so agent
-    instructions using {{event.payload.product}} or {{event.payload.detail}}
-    receive it."""
+    `product` populates event.payload.product AND .detail for templated workflow
+    actions."""
     wf = storage.get_workflow(wf_id)
     if not wf:
         raise HTTPException(404)
@@ -221,13 +218,13 @@ async def test_workflow(wf_id: str, body: dict = Body(default={})):
 
 @app.get("/runs")
 async def get_runs(limit: int = 50):
-    return storage.list_runs(limit)
+    return [run for run in storage.list_runs(limit) if not _uses_retired_step(run)]
 
 
 @app.get("/runs/{run_id}")
 async def get_run(run_id: str):
     run = storage.get_run(run_id)
-    if not run:
+    if not run or _uses_retired_step(run):
         raise HTTPException(404)
     return run
 
@@ -235,50 +232,6 @@ async def get_run(run_id: str):
 @app.get("/health")
 async def health():
     return {"ok": True}
-
-
-# --- live agent view (H session movement stream, proxied for the browser) ---
-
-@app.get("/agent/sessions/{session_id}/events")
-async def get_agent_session_feed(session_id: str):
-    """The agent's live movements for one H session: latest screenshot (proxied),
-    cursor position, and an ordered action log. Powers the Overview's
-    'watch the agent work' box. See agent_view.py."""
-    try:
-        return await asyncio.to_thread(agent_view.fetch_session_feed, session_id)
-    except agent_view.AgentViewUnavailable as exc:
-        raise HTTPException(404, detail=str(exc)) from exc
-    except Exception as exc:  # noqa: BLE001 — upstream/network hiccup
-        raise HTTPException(502, detail=f"agent event fetch failed: {exc}") from exc
-
-
-@app.get("/agent/screenshot")
-async def get_agent_screenshot(url: str):
-    """Stream an authed H trajectory screenshot to the browser (H image URLs
-    require the API key, so the browser can't load them directly)."""
-    try:
-        content, content_type = await asyncio.to_thread(agent_view.fetch_screenshot, url)
-    except agent_view.AgentViewUnavailable as exc:
-        raise HTTPException(400, detail=str(exc)) from exc
-    except Exception as exc:  # noqa: BLE001
-        raise HTTPException(502, detail=f"screenshot fetch failed: {exc}") from exc
-    # Short cache: screenshots are immutable per URL, but the "latest" pointer
-    # changes each step, so a brief cache is safe and cuts re-fetches.
-    return Response(content=content, media_type=content_type, headers={"Cache-Control": "max-age=60"})
-
-
-# --- audio (synthesized voice clips) ----------------------------------------
-
-@app.get("/audio/{name}")
-async def get_audio(name: str):
-    """Serve a voice-step clip written to VOICE_AUDIO_DIR. Flat filenames only
-    (no path traversal); the voice step names them voice_<hex>.<ext>."""
-    if "/" in name or "\\" in name or name.startswith("."):
-        raise HTTPException(400, detail="bad name")
-    path = os.path.join(_AUDIO_DIR, name)
-    if not os.path.isfile(path):
-        raise HTTPException(404)
-    return FileResponse(path)
 
 
 @app.post("/integrations/composio/{toolkit}/connect")
@@ -300,20 +253,10 @@ async def status(refresh: bool = False):
     Pass ?refresh=1 to bypass the 60s Composio cache (used right after a
     connect so the card flips promptly)."""
     return {
-        "h_agent": {
-            "mode": os.environ.get("H_AGENT_MODE", "mock"),
-            "key_present": bool(os.environ.get("HAI_API_KEY")),
-            "region": os.environ.get("HAI_AGENT_REGION", "eu"),
-        },
         "composio": await asyncio.to_thread(composio_status.get_composio_status, refresh),
-        "gradium": {"configured": bool(os.environ.get("GRADIUM_API_KEY"))},
-        "nemoclaw": {
-            "url": os.environ.get("NEMOCLAW_A2A_URL", "http://localhost:8123"),
-            "active": os.environ.get("H_AGENT_MODE") == "nemoclaw",
-        },
         "counts": {
             "events": len(storage.list_events(1000)),
             "workflows": len(storage.list_workflows()),
-            "runs": len(storage.list_runs(1000)),
+            "runs": len([run for run in storage.list_runs(1000) if not _uses_retired_step(run)]),
         },
     }

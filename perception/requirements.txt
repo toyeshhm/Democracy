@@ -2,8 +2,9 @@
 #
 # This service runs server-side (deploy it to any container host — Render,
 # Railway, Fly, ECS, a VM). The dashboard/mobile web-app calls it over HTTP; it
-# runs the VLM (hosted NVIDIA) and a local YOLO object detector for bounding
-# boxes. No detector runs on the end-user's device.
+# runs the VLM (hosted NVIDIA) and the default local YOLO detector for bounding
+# boxes. The optional RF-DETR provider has a separate requirements file. No
+# server detector runs on the end-user's device.
 #
 # torch/torchvision are pinned to the CPU build in the Dockerfile (see the
 # --extra-index-url there) so the image stays small; CPU inference at ~1 fps is
@@ -14,7 +15,10 @@ uvicorn==0.51.0
 python-multipart==0.0.32          # FastAPI file uploads (UploadFile)
 
 # Vision + detection
-opencv-python-headless==5.0.0.93  # headless: no GUI libs, smaller server image
+# Use exactly one cv2 distribution. Ultralytics, RF-DETR/Trackers, and SAHI
+# depend on opencv-python; installing headless beside it overwrites the same
+# module namespace and produces nondeterministic imports.
+opencv-python==5.0.0.93
 numpy==2.5.1
 pillow==12.3.0
 mss==10.2.0                       # screen-region capture (--source screen[:X,Y,W,H])
