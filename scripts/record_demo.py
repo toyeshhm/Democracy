@@ -15,6 +15,10 @@ Needs ffmpeg, and both services' requirements in one environment:
         -r perception/requirements.txt -r automation/requirements.txt
     NVIDIA_API_KEY=... perception/.venv/bin/python scripts/record_demo.py
     perception/.venv/bin/python scripts/record_demo.py --mock --out /tmp/rec
+
+NVIDIA retired the default discovery model (410 Gone on 2026-12-31). Until the
+default changes, also set VLM_DISCOVER_MODEL to a vision model it still serves,
+and VLM_MAX_TOKENS=4096 if that model reasons before it answers.
 """
 from __future__ import annotations
 
@@ -46,7 +50,7 @@ AUTOMATION = f"http://127.0.0.1:{AUTOMATION_PORT}"
 PERCEPTION = f"http://127.0.0.1:{PERCEPTION_PORT}"
 TRACK_FPS = 5.0
 MAX_REQUESTS = 150
-ATTEMPTS = 3  # only for a failed API call, never for a dull answer
+ATTEMPTS = 4  # only for a failed API call, never for a dull answer
 
 CC_BY = {"licence": "CC BY 4.0", "licence_url": "https://creativecommons.org/licenses/by/4.0/"}
 CLIPS: list[dict[str, Any]] = [
@@ -290,7 +294,7 @@ def detect(server: Any, image: np.ndarray, clip: dict[str, Any], mock: bool) -> 
                 server._detect_previous_frames.pop(clip["slug"], None)
             else:
                 server._detect_previous_frames[clip["slug"]] = before
-            time.sleep(8 * attempt)
+            time.sleep(20 * attempt)
     raise AssertionError("unreachable")
 
 
