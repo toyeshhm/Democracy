@@ -4,8 +4,8 @@
 > follow-up work on its own.
 
 Democracy watches a space through an ordinary security camera, understands what
-is happening, and reacts by driving real software: filling out web forms,
-updating spreadsheets, and posting to Slack.
+is happening, and reacts by driving real software: updating spreadsheets,
+saving files to Drive, calling MCP tools, and posting to Slack.
 
 - [The problem](#the-problem)
 - [What it does](#what-it-does)
@@ -136,7 +136,8 @@ perception/    video to vision-reasoner detections to events (Python)
 automation/    events to triggers to deterministic workflow actions (FastAPI)
 dashboard/     live event feed, workflow builder, and run activity (React)
 shared/        event and workflow schemas, the contract between the halves
-demo/          pre-recorded clips and event sender scripts
+demo/          placeholder (mock) events
+sample_data/   evaluation clips, with their sources and licences
 deploy/        Docker images and the edge camera-gateway bundle
 ```
 

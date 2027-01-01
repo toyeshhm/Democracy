@@ -90,11 +90,11 @@ Note the trailing `/v1`. The NIM serves OpenAI routes under it, so perception hi
 ### 6. Verify
 ```bash
 # From repo root, with the vars above exported or in perception/.env:
-python deploy/baseten-cosmos3/test_client.py sample_data/03_grocery_two_shoppers.mp4  # use a .jpg frame
+python deploy/baseten-cosmos3/test_client.py path/to/frame.jpg
 ```
 or exercise the full pipeline:
 ```bash
-python -m perception --video sample_data/03_grocery_two_shoppers.mp4 --max-frames 4
+python -m perception --source sample_data/06_warehouse_corner_cctv.mp4 --zone warehouse_aisle --limit 4
 ```
 A `HTTP 200` with a sensible description means Cosmos is live end-to-end.
 
