@@ -19,7 +19,7 @@ import {
 } from '../components/DetectionOverlay'
 import { Upload, Check, Loader2, ShieldCheck, ShieldAlert } from 'lucide-react'
 import { cn } from '@/lib/utils'
-import { api, cameraSnapshotUrl, PERCEPTION_URL } from '../api'
+import { api, apiFetch, cameraSnapshotUrl, PERCEPTION_URL } from '../api'
 import {
   detectBrowserHands,
   type ClientHandDetection,
@@ -517,7 +517,7 @@ export function Testing({ store }: { store: Store }) {
       if (clientDetections.length) {
         fd.append('client_detections', JSON.stringify(clientDetections))
       }
-      const res = await fetch(`${PERCEPTION_URL}/track`, {
+      const res = await apiFetch(`${PERCEPTION_URL}/track`, {
         method: 'POST',
         body: fd,
         signal: AbortSignal.timeout(10000),
@@ -563,7 +563,7 @@ export function Testing({ store }: { store: Store }) {
         fd.append('source_id', `${sourceId}:${trackingSessionRef.current}`)
         fd.append('update_tracking', 'false')
         fd.append('min_confidence', String(minConf))
-        const res = await fetch(`${PERCEPTION_URL}/detect`, {
+        const res = await apiFetch(`${PERCEPTION_URL}/detect`, {
           method: 'POST',
           body: fd,
           signal: AbortSignal.timeout(DETECT_TIMEOUT_MS),
@@ -659,7 +659,7 @@ export function Testing({ store }: { store: Store }) {
       }
 
       const url = `${cameraSnapshotUrl(selectedCam.id)}?t=${Date.now()}`
-      const res = await fetch(url)
+      const res = await apiFetch(url)
       if (!res.ok) {
         throw new Error(`snapshot fetch failed with ${res.status}`)
       }
@@ -861,7 +861,7 @@ export function Testing({ store }: { store: Store }) {
         fd.append('max_frames', String(maxFrames))
         uploadTimeoutMs = maxFrames * PER_FRAME_TIMEOUT_MS
       }
-      const res = await fetch(`${PERCEPTION_URL}${endpoint}`, {
+      const res = await apiFetch(`${PERCEPTION_URL}${endpoint}`, {
         method: 'POST',
         body: fd,
         signal: AbortSignal.timeout(uploadTimeoutMs),

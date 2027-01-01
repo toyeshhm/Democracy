@@ -3,6 +3,7 @@ import { toast } from 'sonner'
 import type { NewCamera, Store } from '../store'
 import type { Camera, CameraSource, DiscoveredCamera, EventType } from '../types'
 import { cameraStreamUrl, discoverCameras, resolveCamera } from '../api'
+import { useSignedUrl } from '../hooks/useSignedUrl'
 import { SUGGESTED_EVENT_TYPES, eventMeta, SOURCE_LABEL } from '../constants'
 import { Card, CardContent } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
@@ -64,15 +65,13 @@ export function Cameras({ store }: { store: Store }) {
           onClose={() => setAdding(false)}
           onAdd={async (c) => {
             setAdding(false)
-            const { online } = await store.connectCamera(c)
+            const { online, error } = await store.connectCamera(c)
             if (online) {
               toast.success(`Connecting "${c.name}"`, {
                 description: 'The perception service is sampling this feed.',
               })
             } else {
-              toast.error('Perception service offline', {
-                description: `Added "${c.name}" locally — it will simulate until the backend is reachable.`,
-              })
+              toast.error(`Could not connect "${c.name}"`, { description: error })
             }
           }}
         />
@@ -105,7 +104,7 @@ function CameraCard({ cam, store }: { cam: Camera; store: Store }) {
     (e) => e.location === cam.zone && e.snapshot_url,
   )?.snapshot_url
   const liveSnap = isLive && !liveBroken ? cameraStreamUrl(cam.id) : undefined
-  const snap = liveSnap ?? (eventBroken ? undefined : eventSnap)
+  const snap = useSignedUrl(liveSnap ?? (eventBroken ? undefined : eventSnap))
 
   return (
     <Card className="overflow-hidden pt-0">
@@ -277,7 +276,7 @@ function AddCameraDialog({
     if (!picked || !credsValid || resolving) return
     setResolving(true)
     try {
-      const { rtsp_url } = await resolveCamera({
+      const { handle } = await resolveCamera({
         xaddr: picked.xaddr,
         username: username.trim(),
         password,
@@ -286,7 +285,7 @@ function AddCameraDialog({
         name: name.trim(),
         zone: zone.trim(),
         source: 'rtsp',
-        url: rtsp_url,
+        url: handle,
         fps: 1,
         detects,
         use_gateway: true,

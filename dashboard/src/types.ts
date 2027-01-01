@@ -76,8 +76,8 @@ export interface DiscoverResponse {
   cameras: DiscoveredCamera[]
 }
 
-// Body for POST /discover/resolve — turns a discovered camera + creds into an
-// rtsp URL.
+// Body for POST /discover/resolve — turns a discovered camera + creds into a
+// handle that POST /cameras accepts as a source.
 export interface ResolveCameraRequest {
   xaddr: string
   username: string
@@ -87,7 +87,8 @@ export interface ResolveCameraRequest {
 
 // Response of POST /discover/resolve.
 export interface ResolveCameraResponse {
-  rtsp_url: string
+  handle: string
+  url: string // redacted, for display
 }
 
 export type IntegrationCategory =

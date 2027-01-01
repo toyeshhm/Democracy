@@ -1,5 +1,6 @@
-import { useEffect, useRef } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { cameraStreamUrl } from '../api'
+import { useSignedUrl } from '../hooks/useSignedUrl'
 import { DetectionOverlay, type DetectionBox } from './DetectionOverlay'
 
 export type LiveDetectionBox = DetectionBox
@@ -16,6 +17,8 @@ export function LiveCameraStream({
   const imageRef = useRef<HTMLImageElement>(null)
   const samplingRef = useRef(false)
   const canvasRef = useRef<HTMLCanvasElement | null>(null)
+  const [attempt, setAttempt] = useState(0)
+  const src = useSignedUrl(cameraStreamUrl(cameraId), attempt)
   useEffect(() => {
     const timer = setInterval(() => {
       const image = imageRef.current
@@ -43,7 +46,9 @@ export function LiveCameraStream({
     <div className="relative mx-auto flex w-fit max-w-full justify-center overflow-hidden rounded-md">
       <img
         ref={imageRef}
-        src={cameraStreamUrl(cameraId)}
+        src={src}
+        // A dropped stream cannot reconnect on an expired signature: sign again.
+        onError={() => setTimeout(() => setAttempt((n) => n + 1), 2000)}
         crossOrigin="anonymous"
         alt="live camera preview"
         className="block max-h-72 max-w-full object-contain"

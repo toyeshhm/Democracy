@@ -21,7 +21,8 @@ import { Events } from './pages/Events'
 import { Testing } from './pages/Testing'
 import { Loader2 } from 'lucide-react'
 import { Landing } from './pages/Landing'
-import { Login, type AuthSession } from './pages/Login'
+import { Login } from './pages/Login'
+import { AUTOMATION_URL, clearToken, getToken, setToken, TOKEN_REJECTED_EVENT } from './api'
 
 const TITLES: Record<View, { title: string; sub: string }> = {
   overview: { title: 'Overview', sub: 'Live perception and agent activity at a glance' },
@@ -35,7 +36,6 @@ const TITLES: Record<View, { title: string; sub: string }> = {
 }
 
 const VIEW_KEY = 'democracy.view'
-const SESSION_KEY = 'democracy.preview.session.v1'
 
 type Route = '/' | '/login' | '/app'
 
@@ -43,19 +43,6 @@ function readRoute(): Route {
   if (window.location.pathname === '/login') return '/login'
   if (window.location.pathname.startsWith('/app')) return '/app'
   return '/'
-}
-
-function readSession(): AuthSession | null {
-  try {
-    const raw = localStorage.getItem(SESSION_KEY)
-    if (!raw) return null
-    const parsed = JSON.parse(raw) as Partial<AuthSession>
-    return typeof parsed.email === 'string' && typeof parsed.signedInAt === 'string'
-      ? { email: parsed.email, signedInAt: parsed.signedInAt }
-      : null
-  } catch {
-    return null
-  }
 }
 
 function readInitialView(): View {
@@ -70,7 +57,7 @@ function readInitialView(): View {
   return 'overview'
 }
 
-function Dashboard({ session, onSignOut }: { session: AuthSession; onSignOut: () => void }) {
+function Dashboard({ onSignOut }: { onSignOut: () => void }) {
   const store = useStore()
   const [view, setView] = useState<View>(readInitialView)
   // A selected run overlays a detail page on top of whichever view is active.
@@ -132,11 +119,18 @@ function Dashboard({ session, onSignOut }: { session: AuthSession; onSignOut: ()
             <Button variant="ghost" size="sm" onClick={store.clearLocalState}>
               Clear local cache
             </Button>
-            <Button variant="ghost" size="sm" onClick={onSignOut} title={session.email}>
+            <Button variant="ghost" size="sm" onClick={onSignOut}>
               Sign out
             </Button>
           </div>
         </header>
+
+        {store.backendOnline === false ? (
+          <div role="alert" className="border-b border-destructive/40 bg-destructive/10 px-4 py-2 text-sm text-destructive">
+            Cannot reach the automation service{AUTOMATION_URL ? ` at ${AUTOMATION_URL}` : ''}. What you see may be
+            empty or out of date.
+          </div>
+        ) : null}
 
         <main className="flex-1 p-4 md:p-6">
           {selectedRunId ? (
@@ -162,12 +156,18 @@ function Dashboard({ session, onSignOut }: { session: AuthSession; onSignOut: ()
 
 export default function App() {
   const [route, setRoute] = useState<Route>(readRoute)
-  const [session, setSession] = useState<AuthSession | null>(readSession)
+  const [signedIn, setSignedIn] = useState(() => getToken() !== '')
 
   useEffect(() => {
     const syncRoute = () => setRoute(readRoute())
     window.addEventListener('popstate', syncRoute)
     return () => window.removeEventListener('popstate', syncRoute)
+  }, [])
+
+  useEffect(() => {
+    const ask = () => setSignedIn(false)
+    window.addEventListener(TOKEN_REJECTED_EVENT, ask)
+    return () => window.removeEventListener(TOKEN_REJECTED_EVENT, ask)
   }, [])
 
   const navigate = (next: Route) => {
@@ -176,21 +176,21 @@ export default function App() {
     setRoute(next)
   }
 
-  const signIn = (nextSession: AuthSession) => {
-    localStorage.setItem(SESSION_KEY, JSON.stringify(nextSession))
-    setSession(nextSession)
+  const signIn = (token: string) => {
+    setToken(token)
+    setSignedIn(true)
     navigate('/app')
   }
 
   const signOut = () => {
-    localStorage.removeItem(SESSION_KEY)
-    setSession(null)
+    clearToken()
+    setSignedIn(false)
     navigate('/')
   }
 
   if (route === '/') return <Landing onOpen={() => navigate('/login')} />
-  if (route === '/login' || !session) {
+  if (route === '/login' || !signedIn) {
     return <Login onBack={() => navigate('/')} onSignIn={signIn} />
   }
-  return <Dashboard session={session} onSignOut={signOut} />
+  return <Dashboard onSignOut={signOut} />
 }

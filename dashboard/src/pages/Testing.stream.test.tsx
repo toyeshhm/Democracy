@@ -1,9 +1,25 @@
-import { act, fireEvent, render, screen } from '@testing-library/react'
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { LiveCameraStream } from './Testing'
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
+import { startServer } from '../test/server'
+
+let server: Awaited<ReturnType<typeof startServer>>
+let LiveCameraStream: typeof import('./Testing').LiveCameraStream
 
 describe('LiveCameraStream', () => {
-  beforeEach(() => vi.useFakeTimers())
+  beforeAll(async () => {
+    server = await startServer((request) => ({
+      json: { path: `${JSON.parse(request.body).path}?exp=1&sig=abc` },
+    }))
+    vi.stubEnv('VITE_PERCEPTION_URL', server.url)
+    vi.resetModules()
+    LiveCameraStream = (await import('./Testing')).LiveCameraStream
+  })
+  afterAll(() => {
+    server.close()
+    vi.unstubAllEnvs()
+  })
+  // Only the sampling interval is faked; the signing request is a real one.
+  beforeEach(() => vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] }))
   afterEach(() => vi.useRealTimers())
 
   it('displays MJPEG continuously and samples its current frame every 120ms', async () => {
@@ -18,11 +34,13 @@ describe('LiveCameraStream', () => {
     Object.defineProperty(image, 'naturalWidth', { value: 1280 })
     Object.defineProperty(image, 'naturalHeight', { value: 720 })
 
+    await waitFor(() => expect(image.getAttribute('src')).toBeTruthy())
+
     await act(async () => vi.advanceTimersByTime(119))
     expect(onFrame).not.toHaveBeenCalled()
     await act(async () => vi.advanceTimersByTime(1))
 
-    expect(image.src).toBe('http://localhost:8008/cameras/cam_live/stream.mjpg')
+    expect(image.src).toBe(`${server.url}/cameras/cam_live/stream.mjpg?exp=1&sig=abc`)
     expect(drawImage).toHaveBeenCalledWith(image, 0, 0, 1280, 720)
     expect(onFrame).toHaveBeenCalledWith(frame)
   })

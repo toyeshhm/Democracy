@@ -13,7 +13,7 @@ import { Badge } from '@/components/ui/badge'
 import { EventIcon } from './ui-kit'
 import { Upload, Loader2, Video, Camera as CameraIcon, Play, Check } from 'lucide-react'
 import { cn } from '@/lib/utils'
-import { api, cameraSnapshotUrl, PERCEPTION_URL } from '../api'
+import { api, apiFetch, cameraSnapshotUrl, PERCEPTION_URL } from '../api'
 import { LiveCameraStream, type LiveDetectionBox } from './LiveCameraStream'
 import {
   DetectionOverlay,
@@ -229,7 +229,7 @@ export function VideoCapture({
     if (clientDetections.length) {
       fd.append('client_detections', JSON.stringify(clientDetections))
     }
-    const res = await fetch(`${PERCEPTION_URL}/track`, {
+    const res = await apiFetch(`${PERCEPTION_URL}/track`, {
       method: 'POST',
       body: fd,
       signal: AbortSignal.timeout(10000),
@@ -277,7 +277,7 @@ export function VideoCapture({
           fd.append('fps', String(Number(fps.toFixed(2))))
           fd.append('max_frames', String(Math.min(20, Math.max(4, Math.round((dur || 8) * fps)))))
         }
-        const res = await fetch(`${PERCEPTION_URL}${endpoint}`, {
+        const res = await apiFetch(`${PERCEPTION_URL}${endpoint}`, {
           method: 'POST',
           body: fd,
           signal: AbortSignal.timeout(targetIsVideo ? 60000 : DETECT_TIMEOUT_MS),
@@ -451,7 +451,7 @@ export function VideoCapture({
     const cam = liveCameras.find((c) => c.id === cameraId)
     if (!cam) return
     try {
-      const res = await fetch(`${cameraSnapshotUrl(cam.id)}?t=${Date.now()}`)
+      const res = await apiFetch(`${cameraSnapshotUrl(cam.id)}?t=${Date.now()}`)
       if (!res.ok) throw new Error(`snapshot ${res.status}`)
       const blob = await res.blob()
       await detect(

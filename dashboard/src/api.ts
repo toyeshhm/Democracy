@@ -33,6 +33,48 @@ export class ApiError extends Error {
   }
 }
 
+// The API token lives for this browser tab only and is never part of the build.
+const TOKEN_KEY = 'democracy.api-token'
+export const TOKEN_REJECTED_EVENT = 'democracy:token-rejected'
+
+export const getToken = () => window.sessionStorage.getItem(TOKEN_KEY) ?? ''
+export const setToken = (token: string) => window.sessionStorage.setItem(TOKEN_KEY, token)
+export const clearToken = () => window.sessionStorage.removeItem(TOKEN_KEY)
+
+const isOurs = (url: string) =>
+  [AUTOMATION_URL, PERCEPTION_URL].some((base) => base && url.startsWith(`${base}/`))
+
+// fetch() for our two services. The token is added for them and nothing else.
+export async function apiFetch(url: string, init: RequestInit = {}): Promise<Response> {
+  const token = getToken()
+  if (!token || !isOurs(url)) return fetch(url, init)
+  const headers = new Headers(init.headers)
+  headers.set('Authorization', `Bearer ${token}`)
+  const res = await fetch(url, { ...init, headers })
+  // Only automation decides: sign-in checks the token against it.
+  if (res.status === 401 && url.startsWith(`${AUTOMATION_URL}/`) && getToken() === token) {
+    clearToken()
+    window.dispatchEvent(new Event(TOKEN_REJECTED_EVENT))
+  }
+  return res
+}
+
+// Why `token` cannot be used, or null if the automation service accepts it.
+export async function tokenProblem(token: string): Promise<string | null> {
+  if (!AUTOMATION_URL) return 'VITE_AUTOMATION_URL is not set for this build.'
+  try {
+    const res = await fetch(`${AUTOMATION_URL}/events?limit=1`, {
+      headers: { Authorization: `Bearer ${token}` },
+      signal: AbortSignal.timeout(TIMEOUT_MS),
+    })
+    if (res.ok) return null
+    const body = (await res.json().catch(() => ({}))) as { detail?: unknown }
+    return typeof body.detail === 'string' ? body.detail : `The server answered ${res.status}.`
+  } catch {
+    return `Could not reach the automation service at ${AUTOMATION_URL}. Check that it is running and that CORS_ORIGINS includes ${window.location.origin}.`
+  }
+}
+
 async function req<T>(path: string, init?: RequestInit, timeoutMs = TIMEOUT_MS): Promise<T> {
   if (!AUTOMATION_URL) throw new ApiError('VITE_AUTOMATION_URL not set')
   return request<T>(AUTOMATION_URL, path, init, timeoutMs)
@@ -51,7 +93,7 @@ async function request<T>(
   init?: RequestInit,
   timeoutMs = TIMEOUT_MS,
 ): Promise<T> {
-  const res = await fetch(`${base}${path}`, {
+  const res = await apiFetch(`${base}${path}`, {
     ...init,
     headers: { 'Content-Type': 'application/json', ...(init?.headers ?? {}) },
     signal: AbortSignal.timeout(timeoutMs),
@@ -197,6 +239,18 @@ export const cameraSnapshotUrl = (id: string) =>
 export const cameraStreamUrl = (id: string) =>
   PERCEPTION_URL ? `${PERCEPTION_URL}/cameras/${id}/stream.mjpg` : ''
 
+// An <img> cannot send the token, so perception images and streams are loaded
+// through a short-lived signed URL. Any other URL is returned as it is.
+export async function signedUrl(url: string): Promise<string> {
+  if (!PERCEPTION_URL || !url.startsWith(`${PERCEPTION_URL}/`)) return url
+  const { pathname } = new URL(url)
+  const { path } = await preq<{ path: string }>('/sign', {
+    method: 'POST',
+    body: JSON.stringify({ path: pathname }),
+  })
+  return `${PERCEPTION_URL}${path}`
+}
+
 // --- ONVIF discovery (best-effort, base = PERCEPTION_URL) -------------------
 
 // Scan the local network for ONVIF cameras. Best-effort like the other
@@ -217,7 +271,7 @@ export const discoverCameras = async (timeoutSec = 4): Promise<DiscoveredCamera[
   }
 }
 
-// Resolve a discovered camera + credentials into an rtsp URL. Unlike discovery
+// Resolve a discovered camera + credentials into a handle for createCamera. Unlike discovery
 // this is allowed to throw (400 on bad creds / unreachable) so the dialog can
 // surface the error to the user.
 export const resolveCamera = (body: ResolveCameraRequest) =>

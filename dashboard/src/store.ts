@@ -740,7 +740,7 @@ export function useStore() {
   // Connect a camera through the perception service. Fail closed when the
   // source cannot be persisted by the backend.
   const connectCamera = useCallback(
-    async (input: NewCamera): Promise<{ online: boolean }> => {
+    async (input: NewCamera): Promise<{ online: boolean; error?: string }> => {
       const payload: CameraPayload = {
         name: input.name,
         zone: input.zone,
@@ -754,11 +754,12 @@ export function useStore() {
         // NB: camera ops hit the perception service (:8008), NOT the automation
         // backend (:8000) — so don't touch `markBackend` here, or a perception
         // hiccup would wrongly mark automation offline and disable event sending.
-        const camera = backendToCamera(st, input.source, input.url)
+        // Keep the server's redacted copy, not what was typed (it may hold a password).
+        const camera = backendToCamera(st, input.source, input.url ? (st.origin ?? st.source) : undefined)
         setState((s) => ({ ...s, cameras: [...s.cameras, camera] }))
         return { online: true }
-      } catch {
-        return { online: false }
+      } catch (err) {
+        return { online: false, error: err instanceof Error ? err.message : String(err) }
       }
     },
     [markBackend],
