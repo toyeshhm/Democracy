@@ -1,3 +1,4 @@
+import { execFileSync } from 'node:child_process'
 import { readFileSync } from 'node:fs'
 import { render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
@@ -149,6 +150,15 @@ describe('the published recording', () => {
 
   it('has a review note for every event', () => {
     expect(Object.keys(REVIEW).sort()).toEqual(recording.events.map((event) => event.event_id).sort())
+  })
+
+  it('ships every file it points to', () => {
+    const tracked = execFileSync('git', ['ls-files', 'public/recording'], { encoding: 'utf8' }).split('\n')
+    const files = [
+      ...recording.clips.flatMap(({ video, poster }) => [video, poster]),
+      ...recording.events.map((event) => event.snapshot_url!),
+    ]
+    expect(files.filter((file) => !tracked.includes(`public${file}`))).toEqual([])
   })
 
   it('places every event in exactly one clip', () => {

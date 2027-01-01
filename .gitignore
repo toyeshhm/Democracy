@@ -30,6 +30,7 @@ pitch-demo-desktop.png
 demo/*.mp4
 demo/*.mov
 snapshots/
+!dashboard/public/recording/snapshots/
 automation/data.db
 automation/.venv/
 # Synthesized voice clips written by the Gradium voice step at runtime.
