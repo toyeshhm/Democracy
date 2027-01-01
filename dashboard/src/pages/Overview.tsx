@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react'
 import {
   eventIdentity,
   observationDisplayLabel,
@@ -9,9 +10,19 @@ import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Badge } from '@/components/ui/badge'
 import { EventIcon } from '../components/ui-kit'
 import { VideoCapture } from '../components/VideoCapture'
+import { REVIEW } from '../demo/review'
 import { Camera, Plug, Zap, List, Check, Loader2, AlertTriangle, Sparkles } from 'lucide-react'
 
-export function Overview({ store, onOpenRun }: { store: Store; onOpenRun?: (id: string) => void }) {
+export function Overview({
+  store,
+  onOpenRun,
+  player,
+}: {
+  store: Store
+  onOpenRun?: (id: string) => void
+  /** A recording to show instead of the live counts and capture. */
+  player?: ReactNode
+}) {
   const liveCams = store.cameras.filter((camera) => camera.status === 'live').length
   const connectedInts = store.integrations.filter((integration) => integration.status === 'connected').length
   const enabledWorkflows = store.workflows.filter((workflow) => workflow.enabled).length
@@ -32,7 +43,7 @@ export function Overview({ store, onOpenRun }: { store: Store; onOpenRun?: (id: 
 
   return (
     <div className="flex flex-col gap-4">
-      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+      {player ?? <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
         {stats.map((stat) => {
           const Icon = stat.icon
           return (
@@ -47,10 +58,10 @@ export function Overview({ store, onOpenRun }: { store: Store; onOpenRun?: (id: 
             </Card>
           )
         })}
-      </div>
+      </div>}
 
-      <div className="grid auto-rows-min gap-4 lg:grid-cols-3">
-        <Card className="lg:col-span-2">
+      <div className="grid auto-rows-min grid-cols-1 gap-4 lg:grid-cols-3">
+        {!player && <Card className="lg:col-span-2">
           <CardHeader className="flex flex-row items-center justify-between space-y-0">
             <CardTitle className="flex items-center gap-2">
               <Sparkles className="size-4 text-primary" /> Video analysis
@@ -59,7 +70,7 @@ export function Overview({ store, onOpenRun }: { store: Store; onOpenRun?: (id: 
           <CardContent>
             <VideoCapture store={store} onRunsStarted={() => {}} />
           </CardContent>
-        </Card>
+        </Card>}
 
         <Card>
           <CardHeader>
@@ -102,12 +113,12 @@ export function Overview({ store, onOpenRun }: { store: Store; onOpenRun?: (id: 
           </CardContent>
         </Card>
 
-        <Card className="lg:col-span-3">
+        <Card className={player ? 'lg:col-span-2' : 'lg:col-span-3'}>
           <CardHeader className="flex flex-row items-center justify-between space-y-0">
-            <CardTitle>Live event feed</CardTitle>
+            <CardTitle>{player ? 'Recorded events' : 'Live event feed'}</CardTitle>
             <Badge variant="secondary">Latest activity</Badge>
           </CardHeader>
-          <CardContent className="grid gap-x-8 gap-y-0 sm:grid-cols-2">
+          <CardContent className="grid grid-cols-1 gap-x-8 gap-y-0 sm:grid-cols-2">
             {liveFeed.slice(0, 8).map((event) => {
               const meta = eventMeta(event.event_type)
               const isObservation = event.payload?.observation_only === true ||
@@ -125,6 +136,7 @@ export function Overview({ store, onOpenRun }: { store: Store; onOpenRun?: (id: 
                   </div>
                   <div className="min-w-0 flex-1">
                     <div className="truncate text-sm font-medium">
+                      {REVIEW[event.event_id]?.wrong && <span className="text-destructive">Wrong: </span>}
                       {observationDisplayLabel(event) ?? meta.label}
                     </div>
                     <div className="truncate text-xs text-muted-foreground">

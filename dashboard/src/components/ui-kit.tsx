@@ -153,7 +153,7 @@ export function GroundingBadge({
   let label: string
   if (grounded === true) {
     toneClass = 'bg-olive/10 border-olive/40 text-olive'
-    label = objNames ? `confirmed · ${objNames}` : 'confirmed by detector'
+    label = objNames ? `${objNames} in frame` : 'objects in frame'
   } else if (grounded === false) {
     toneClass = 'bg-amber-500/10 border-amber-500/40 text-amber-800'
     label = 'unconfirmed by detector'

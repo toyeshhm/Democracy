@@ -14,13 +14,31 @@ import type {
   TestWorkflowInput,
 } from './types'
 
-export const AUTOMATION_URL = import.meta.env.VITE_AUTOMATION_URL as
+export let AUTOMATION_URL = import.meta.env.VITE_AUTOMATION_URL as
   | string
   | undefined
 
-export const PERCEPTION_URL = import.meta.env.VITE_PERCEPTION_URL as
+export let PERCEPTION_URL = import.meta.env.VITE_PERCEPTION_URL as
   | string
   | undefined
+
+type Answer = (path: string, method: string) => Response
+
+const RECORDED_URL = 'recording:'
+let recorded: Answer | null = null
+
+// The one seam behind /demo. Until the returned function is called, both
+// services are `answer`: no request leaves the page and no token is read.
+export function playRecording(answer: Answer): () => void {
+  const real = { automation: AUTOMATION_URL, perception: PERCEPTION_URL }
+  recorded = answer
+  AUTOMATION_URL = PERCEPTION_URL = RECORDED_URL
+  return () => {
+    recorded = null
+    AUTOMATION_URL = real.automation
+    PERCEPTION_URL = real.perception
+  }
+}
 
 const TIMEOUT_MS = 3000
 
@@ -46,6 +64,9 @@ const isOurs = (url: string) =>
 
 // fetch() for our two services. The token is added for them and nothing else.
 export async function apiFetch(url: string, init: RequestInit = {}): Promise<Response> {
+  if (recorded && isOurs(url)) {
+    return recorded(url.slice(RECORDED_URL.length), init.method ?? 'GET')
+  }
   const token = getToken()
   if (!token || !isOurs(url)) return fetch(url, init)
   const headers = new Headers(init.headers)

@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { lazy, Suspense, useEffect, useState, type ReactNode } from 'react'
 import { useStore } from './store'
 import { AppSidebar, type View } from './components/AppSidebar'
 import {
@@ -18,14 +18,18 @@ import { Assistant } from './pages/Assistant'
 import { Runs, RunDetail } from './pages/Runs'
 import { Events } from './pages/Events'
 import { Testing } from './pages/Testing'
+import { cn } from '@/lib/utils'
 import { Loader2 } from 'lucide-react'
 import { Landing } from './pages/Landing'
 import { Login } from './pages/Login'
 import { AUTOMATION_URL, clearToken, getToken, setToken, TOKEN_REJECTED_EVENT } from './api'
 
+// Only /demo downloads the recording and the code that plays it.
+const Demo = lazy(() => import('./demo/Demo'))
+
 const TITLES: Record<View, { title: string; sub: string }> = {
-  overview: { title: 'Overview', sub: 'Live perception and workflow activity at a glance' },
-  assistant: { title: 'AI Builder', sub: 'Describe an automation in plain English — I’ll build the workflow' },
+  overview: { title: 'Overview', sub: 'What the cameras see and what your workflows did' },
+  assistant: { title: 'AI Builder', sub: 'Describe what should happen and get a workflow to edit' },
   cameras: { title: 'Cameras', sub: 'Connect and monitor your video sources' },
   integrations: { title: 'Integrations', sub: 'Where your workflows can send actions' },
   automations: { title: 'Workflows', sub: 'Compose detections into ordered Composio, MCP and inventory steps' },
@@ -36,10 +40,11 @@ const TITLES: Record<View, { title: string; sub: string }> = {
 
 const VIEW_KEY = 'democracy.view'
 
-type Route = '/' | '/login' | '/app'
+type Route = '/' | '/login' | '/app' | '/demo'
 
 function readRoute(): Route {
   if (window.location.pathname === '/login') return '/login'
+  if (window.location.pathname === '/demo') return '/demo'
   if (window.location.pathname.startsWith('/app')) return '/app'
   return '/'
 }
@@ -56,9 +61,12 @@ function readInitialView(): View {
   return 'overview'
 }
 
-function Dashboard({ onSignOut }: { onSignOut: () => void }) {
-  const store = useStore()
-  const [view, setView] = useState<View>(readInitialView)
+// With a `player` this is the recorded console: same pages, nothing saved,
+// and every control that would change or send something is off.
+function Dashboard({ onSignOut, player }: { onSignOut: () => void; player?: ReactNode }) {
+  const recorded = player !== undefined
+  const store = useStore({ persist: !recorded })
+  const [view, setView] = useState<View>(recorded ? 'overview' : readInitialView)
   // A selected run overlays a detail page on top of whichever view is active.
   const [selectedRunId, setSelectedRunId] = useState<string | null>(null)
   const selectedRun = selectedRunId ? store.runs.find((r) => r.id === selectedRunId) : undefined
@@ -69,7 +77,7 @@ function Dashboard({ onSignOut }: { onSignOut: () => void }) {
   const setViewWithStorage = (nextView: View) => {
     setSelectedRunId(null) // leaving to a nav item closes the run detail
     try {
-      localStorage.setItem(VIEW_KEY, nextView)
+      if (!recorded) localStorage.setItem(VIEW_KEY, nextView)
     } catch {
       /* storage unavailable or private mode */
     }
@@ -89,28 +97,40 @@ function Dashboard({ onSignOut }: { onSignOut: () => void }) {
       />
 
       <SidebarInset>
-        <header className="sticky top-0 z-10 flex h-16 shrink-0 items-center gap-2 border-b bg-background/80 px-4 backdrop-blur">
+        {recorded && (
+          <p role="note" className="sticky top-0 z-20 flex h-14 items-center bg-foreground px-4 text-sm text-background sm:h-10">
+            <span><b>Recorded run.</b> Nothing here is live and no action is sent. 1 of its 2 findings is wrong: see Overview.</span>
+          </p>
+        )}
+        <header
+          className={cn(
+            'sticky top-0 z-10 flex h-16 shrink-0 items-center gap-2 border-b bg-background/80 px-4 backdrop-blur',
+            recorded && 'top-14 sm:top-10',
+          )}
+        >
           <SidebarTrigger className="-ml-1" />
           <Separator orientation="vertical" className="mr-2 h-5" />
-          <div className="flex-1">
-            <h1 className="font-display text-xl font-medium leading-tight tracking-tight">{title}</h1>
-            <p className="text-xs text-muted-foreground">{sub}</p>
+          <div className="min-w-0 flex-1">
+            <h1 className="truncate font-display text-xl font-bold leading-tight tracking-tight">{title}</h1>
+            <p className="hidden truncate text-sm text-muted-foreground md:block">{recorded ? 'From the recording' : sub}</p>
           </div>
           <div className="flex items-center gap-2">
             {store.testingRun?.running ? (
               <Badge
                 variant="outline"
-                className="gap-1.5 border-amber-500/60 text-amber-500"
+                className="gap-1.5 border-amber-500/60 text-amber-800"
               >
                 <Loader2 className="size-3 animate-spin" />
                 Testing in progress
               </Badge>
             ) : null}
-            <Button variant="ghost" size="sm" onClick={store.clearLocalState}>
-              Clear local cache
-            </Button>
+            {!recorded && (
+              <Button variant="ghost" size="sm" className="hidden sm:inline-flex" onClick={store.clearLocalState}>
+                Clear local cache
+              </Button>
+            )}
             <Button variant="ghost" size="sm" onClick={onSignOut}>
-              Sign out
+              {recorded ? 'Leave' : 'Sign out'}
             </Button>
           </div>
         </header>
@@ -127,14 +147,23 @@ function Dashboard({ onSignOut }: { onSignOut: () => void }) {
             <RunDetail run={selectedRun} onBack={() => setSelectedRunId(null)} onRefresh={store.refreshRuns} />
           ) : (
             <>
-              {view === 'overview' && <Overview store={store} onOpenRun={setSelectedRunId} />}
-              {view === 'assistant' && <Assistant store={store} onNavigate={setViewWithStorage} />}
-              {view === 'cameras' && <Cameras store={store} />}
-              {view === 'integrations' && <Integrations store={store} />}
-              {view === 'automations' && <WorkflowBuilder store={store} />}
+              {view === 'overview' && <Overview store={store} onOpenRun={setSelectedRunId} player={player} />}
+              {recorded && (view === 'assistant' || view === 'testing') && (
+                <p>{TITLES[view].title} is off in the recording. It needs a running backend and a model key.</p>
+              )}
+              {!recorded && view === 'assistant' && <Assistant store={store} onNavigate={setViewWithStorage} />}
+              {recorded && (view === 'cameras' || view === 'integrations' || view === 'automations') && (
+                <p className="mb-4 text-sm text-muted-foreground">Changes are off in the recording.</p>
+              )}
+              {/* A disabled fieldset turns off every control inside it. */}
+              <fieldset disabled={recorded} className="contents">
+                {view === 'cameras' && <Cameras store={store} />}
+                {view === 'integrations' && <Integrations store={store} />}
+                {view === 'automations' && <WorkflowBuilder store={store} />}
+              </fieldset>
               {view === 'runs' && <Runs store={store} onOpenRun={setSelectedRunId} />}
               {view === 'events' && <Events store={store} />}
-              {view === 'testing' && <Testing store={store} />}
+              {!recorded && view === 'testing' && <Testing store={store} />}
             </>
           )}
         </main>
@@ -179,6 +208,13 @@ export default function App() {
   }
 
   if (route === '/') return <Landing onOpen={() => navigate('/login')} />
+  if (route === '/demo') {
+    return (
+      <Suspense fallback={<p className="p-6">Loading the recording.</p>}>
+        <Demo>{(player) => <Dashboard onSignOut={() => navigate('/')} player={player} />}</Demo>
+      </Suspense>
+    )
+  }
   if (route === '/login' || !signedIn) {
     return <Login onBack={() => navigate('/')} onSignIn={signIn} />
   }

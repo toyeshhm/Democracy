@@ -8,6 +8,7 @@ import {
   SidebarMenuBadge,
   SidebarMenuButton,
   SidebarMenuItem,
+  useSidebar,
 } from '@/components/ui/sidebar'
 import {
   LayoutGrid,
@@ -52,6 +53,7 @@ const NAV: {
 ]
 
 export function AppSidebar({ view, onChange, counts }: Props) {
+  const { setOpenMobile } = useSidebar()
   const countFor = (id: View) =>
     id === 'cameras'
       ? counts.cameras
@@ -83,7 +85,10 @@ export function AppSidebar({ view, onChange, counts }: Props) {
                   <SidebarMenuItem key={n.id}>
                     <SidebarMenuButton
                       isActive={view === n.id}
-                      onClick={() => onChange(n.id)}
+                      onClick={() => {
+                        onChange(n.id)
+                        setOpenMobile(false)
+                      }}
                       tooltip={n.label}
                     >
                       <Icon />

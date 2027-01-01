@@ -304,8 +304,9 @@ function backendToCamera(st: CameraState, source: CameraSource, url?: string): C
   }
 }
 
-export function useStore() {
-  const initialState = loadPersistedState()
+/** `persist: false` neither reads nor writes this browser's saved state. */
+export function useStore({ persist = true }: { persist?: boolean } = {}) {
+  const initialState = persist ? loadPersistedState() : blank()
   const [state, setState] = useState<PersistedState>(initialState)
   // null = unknown, true/false = last known backend reachability.
   const [backendOnline, setBackendOnline] = useState<boolean | null>(null)
@@ -324,6 +325,7 @@ export function useStore() {
   backendRef.current = backendOnline
 
   useEffect(() => {
+    if (!persist) return
     try {
       localStorage.setItem(
         KEY,
@@ -339,7 +341,7 @@ export function useStore() {
     } catch {
       /* quota / private mode — non-fatal */
     }
-  }, [state, testingRuns, testingRun])
+  }, [persist, state, testingRuns, testingRun])
 
   const markBackend = useCallback((online: boolean) => {
     if (backendRef.current !== online) setBackendOnline(online)
@@ -630,7 +632,7 @@ export function useStore() {
       // elsewhere / in a prior session), without clobbering matched cameras.
       const added = states
         .filter((st) => !seen.has(st.id))
-        .map((st) => backendToCamera(st, 'rtsp'))
+        .map((st) => backendToCamera(st, st.source.endsWith('.mp4') ? 'file' : 'rtsp'))
       if (added.length > 0) touched = true
       return touched ? { ...s, cameras: [...cameras, ...added] } : s
     })

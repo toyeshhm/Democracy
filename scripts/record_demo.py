@@ -1,7 +1,7 @@
 r"""Record the run that the dashboard plays back at /demo.
 
 Real code, real order, no live camera: each clip goes frame by frame through
-the perception service's /detect route (NVIDIA reasoner plus local YOLO), the
+the perception service's /detect route (the vision model plus local YOLO), the
 events it returns are posted to a real automation service, and everything both
 services answered is written to dashboard/public/recording/.
 
@@ -15,6 +15,13 @@ Needs ffmpeg, and both services' requirements in one environment:
         -r perception/requirements.txt -r automation/requirements.txt
     NVIDIA_API_KEY=... perception/.venv/bin/python scripts/record_demo.py
     perception/.venv/bin/python scripts/record_demo.py --mock --out /tmp/rec
+
+Any OpenAI-compatible vision model works. The published run used Qwen2.5-VL 7B in
+Ollama, copied under a new name with num_ctx 16384 because a before-and-after
+pair does not fit Ollama's default window:
+
+    VLM_BASE_URL=http://127.0.0.1:11434/v1 VLM_API_KEY=ollama VLM_MODEL=qwen2.5vl:7b-16k \
+        perception/.venv/bin/python scripts/record_demo.py
 """
 from __future__ import annotations
 
@@ -396,7 +403,7 @@ def main() -> None:
         shutil.copytree(work, out)
     size = sum(path.stat().st_size for path in out.rglob("*") if path.is_file())
     print(f"{out}: {size / 1e6:.1f} MB, {len(events)} events, {len(recording['runs'])} runs, "
-          f"{0 if args.mock else len(calls)} requests to NVIDIA")
+          f"{0 if args.mock else len(calls)} model requests")
 
 
 if __name__ == "__main__":

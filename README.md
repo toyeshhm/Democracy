@@ -1,234 +1,120 @@
+<p align="center"><img src="dashboard/public/social.jpg" alt="A model shop on a cutting mat, lit from inside, next to the words Give every camera a job." width="100%"></p>
+
 # Democracy
 
-> Any security camera, turned into an agent that sees an incident and does the
-> follow-up work on its own.
+[![check](https://github.com/toyeshhm/Democracy/actions/workflows/check.yml/badge.svg)](https://github.com/toyeshhm/Democracy/actions/workflows/check.yml)
 
-Democracy watches a space through an ordinary security camera, understands what
-is happening, and reacts by driving real software: updating spreadsheets,
-calling MCP tools, and posting to Slack.
+Point Democracy at the cameras you already have. When one sees a problem, it runs the steps you set: post to Slack, add a row to a sheet, change a stock count, or call an MCP tool.
 
-- [The problem](#the-problem)
-- [What it does](#what-it-does)
-- [Demo](#demo)
-- [How it works](#how-it-works)
-- [Features](#features)
-- [Built with](#built-with)
-- [Architecture](#architecture)
-- [Getting started](#getting-started)
-- [Configuration](#configuration)
-- [Testing](#testing)
-- [Roadmap](#roadmap)
-- [Team](#team)
+Most security cameras record everything and do nothing about it. Someone has to be watching when the jar breaks, then write it up by hand. Democracy does the watching and the writing up, and keeps a log of what it did and what failed.
 
-## The problem
-
-Every shop, warehouse, and lobby already runs cameras. They record everything
-and act on nothing. Someone still has to watch a wall of monitors, or scrub the
-footage after the incident already happened, and then do the work by hand: file
-the facilities ticket, update the inventory sheet, reorder the stock, message
-the manager. Usually no one is watching, so the spill sits, the shelf stays
-empty, and the hazard goes unlogged until it turns into a problem.
-
-The follow-up is the bottleneck. It has to happen every time, within seconds,
-and today a person has to be watching for it to happen at all. Structured APIs,
-workflow actions, and local inventory updates can handle that follow-up reliably.
+It is not a safety system. It can miss things and get them wrong, and it does not detect falls.
 
 ## What it does
 
-Democracy closes the gap. It watches a space, names what it sees, and runs the
-response as an ordered set of steps.
+![The console overview, with cameras, recent workflow runs and the live event feed](docs/images/overview.png)
 
-A configured camera emits grounded events, and user-created workflows decide
-which external or local actions run. New installations start with no cameras,
-inventory, workflows, events, runs, or linked-account claims.
+**Watches for what you name.** Type an event in your own words, such as `spill`, `blocked_exit` or `missing_ppe`, and a vision model checks frames from that camera for it. There is no fixed list of classes.
 
-## Demo
+**Checks its own guesses.** Name nothing and the vision model says what it sees. A local object detector then looks at the same frame, and a finding is dropped if its objects aren't there. That catches invented objects, not invented actions: in the recorded run at `/demo`, 1 of the 2 findings is wrong, because a shopper was standing at a cooler that was still shut. The detector knows 80 everyday objects and no spills, so name a spill if you want to hear about one.
 
-Point a camera at the space. Perception runs each frame through NVIDIA's vision
-reasoner, and the moment it sees a spill or an empty shelf the workflow engine
-fires: Composio can write the row to Google Sheets, the manager gets a Slack
-message, and persisted inventory can update locally. Every step streams into
-the dashboard as it happens.
+**Runs your workflow.** Pick what to react to (event, zone, confidence, cooldown), then line up the steps. Drag them together in the builder, or describe what you want and edit the draft.
 
-Run it with `make up`, configure a camera and workflow, then open the dashboard.
-The Testing page can exercise the real configured services without inserting
-sample records into a fresh installation.
+![Two workflows, each with its trigger and its steps](docs/images/workflow.png)
 
-Mock detection is an explicit testing mode only. Production inference requires
-an NVIDIA-compatible model endpoint, and external actions require a confirmed
-Composio execution result.
+**Says when a step failed.** A step counts as done only after the other service confirms it. Otherwise the run shows the error.
+
+![One run, step by step](docs/images/run.png)
+
+**Runs on a clock too.** A workflow can start from a cron schedule and report on the last 24 hours of events.
+
+**Finds your cameras.** It scans the network for ONVIF cameras and reads RTSP streams and webcams. See [docs/CAMERA_INTEGRATION.md](docs/CAMERA_INTEGRATION.md).
+
+## Run it
+
+You need Docker with Compose and an [NVIDIA API key](https://build.nvidia.com).
+
+```bash
+git clone https://github.com/toyeshhm/Democracy.git
+cd Democracy
+cp .env.example .env                         # set API_TOKEN
+cp perception/.env.example perception/.env   # set NVIDIA_API_KEY
+cp automation/.env.example automation/.env   # same key, for drafting workflows
+make up
+```
+
+Open http://localhost:5173, sign in with your `API_TOKEN`, and add a camera. It starts empty: no cameras, workflows or events.
+
+For Slack and Sheets, set `COMPOSIO_API_KEY` in `automation/.env`.
+
+The containers read RTSP cameras. A webcam, or a scan for ONVIF cameras, needs the perception service running outside Docker: see [perception/README.md](perception/README.md).
+
+`make logs` follows all three services and `make down` stops them. Events, cooldowns and stock counts survive a restart.
+
+To find and restream LAN cameras through go2rtc, start the gateway as well:
+
+```bash
+docker compose --profile camera-gateway up --build -d
+```
+
+It listens on 127.0.0.1 only, so use it with perception running directly on the same machine.
 
 ## How it works
 
-```
-video
-  -> cached local detector (YOLO11m by default; RF-DETR optional)
-  -> MediaPipe hand landmarks + server pose fallback + motion tracking
-  -> stable box IDs, lifecycle state, direction, speed, and trails
-  -> NVIDIA vision reasoner on NIM (independent slower path)
-  -> event normalizer + configured local-detector grounding
-  -> POST /events
-  -> workflow engine (trigger match, dedup/cooldown)
-  -> workflow steps: Composio + MCP + inventory + conditions
-  -> live runs view in the dashboard
+```mermaid
+flowchart LR
+  cam[Camera] --> det[Local detector<br/>boxes and tracking]
+  cam -->|sampled frames| vlm[Vision model<br/>on NVIDIA NIM]
+  det --> check[Check one<br/>against the other]
+  vlm --> check
+  check -->|event| eng[Workflow engine<br/>match, cooldown]
+  eng --> out[Slack, Sheets<br/>MCP, inventory]
+  eng --> log[Run log]
 ```
 
-Perception samples frames from any camera and asks NVIDIA's vision reasoner what
-is going on. The model names events on its own, like `spill`, `blocked_exit`,
-`overcrowding`, or `missing_ppe`, instead of choosing from a fixed list, and each
-one is cross-checked against the configured local detector so the confidence
-you see is grounded rather than guessed. YOLO11m is the production default;
-RF-DETR can be evaluated behind the same detection contract.
+| Folder | What's in it |
+|---|---|
+| `perception/` | Reads cameras, runs both models, sends events. Python, FastAPI, OpenCV, YOLO11m |
+| `automation/` | Matches events to workflows and runs the steps. Python, FastAPI, SQLite |
+| `dashboard/` | The website and console. React, TypeScript, Vite |
+| `shared/` | The event and workflow formats both services use |
+| `deploy/` | The camera gateway, and a config for hosting NVIDIA's Cosmos model yourself |
+| `sample_data/` | Test clips, each with its source and licence |
 
-Every event flows into a workflow engine. You compose automations visually: a
-trigger (event type, zone, confidence, cooldown) and an ordered list of steps.
-Steps call Composio for Sheets and Slack, invoke configured MCP tools,
-or adjust persisted inventory. A live dashboard shows
-every detection and workflow run step by step.
+## Where your video goes
 
-## Features
+The camera stream, the object detector, the event log and your workflows stay on your machine. Sampled still frames go to the vision model. By default that is NVIDIA's hosted one. Point `VLM_BASE_URL` at your own and the frames stay with you too.
 
-- **Open-ended perception:** the model names events itself, so the system is not
-  limited to a handful of hard-coded classes.
-- **Grounded confidence:** VLM findings are fused with a local object detector, and
-  physical interactions also need visible motion between frames before they fire.
-  Fall detection is not supported.
-- **Live temporal tracking:** people remain visible while stationary; browser
-  cameras use MediaPipe hand landmarks while a server-side pose model provides
-  the fallback. Moving bottles, phones, and other known objects keep semantic
-  labels, while OpenCV motion regions follow anything outside the local models'
-  class list. Tentative and overlapping detections are suppressed, confirmed
-  tracks survive short occlusions, and the overlay updates without waiting for
-  the slower vision-language request.
-- **Visual workflow builder:** drag-and-connect nodes for triggers and steps, or
-  describe the automation in plain English and let the NVIDIA Nemotron builder
-  draft it for you.
-- **Fail-closed actions:** external calls report failure instead
-  of silently claiming success, so the run log reflects what actually happened.
-- **Durable runtime:** cooldown claims and inventory counts live in SQLite and
-  survive restarts, so a camera cannot fire the same incident twice.
-- **Scheduled workflows:** cron triggers and 24-hour event digests, not just
-  live reactions.
-- **Bring your own camera:** a go2rtc gateway plus ONVIF auto-discovery connect
-  Hikvision, Dahua, Amcrest, Reolink, and other ONVIF cameras. Scan the LAN, pick
-  a camera, connect. Camera streams remain local; when a hosted vision reasoner
-  is configured, sampled frames are sent to that provider for semantic analysis.
-  Self-host the reasoner to keep that analysis on the local network too.
+## Settings
 
-## Built with
+| File | Setting | What it does |
+|---|---|---|
+| `.env` | `API_TOKEN` | Required. The console asks for it, and every API route but `/health` refuses requests without it |
+| `.env` | `CORS_ORIGINS` | Which sites may call the APIs |
+| `perception/.env` | `NVIDIA_API_KEY` | The hosted vision model |
+| `perception/.env` | `VLM_BASE_URL`, `VLM_MODEL` | Use a different vision model or host |
+| `perception/.env` | `OBJECT_DETECTOR_PROVIDER` | `yolo` (default) or `rfdetr`. See [optional backends](perception/OPTIONAL_VISION_BACKENDS.md) |
+| `perception/.env` | `ALLOW_LOCAL_SOURCES` | Set to `1` to let the API open files, screens and windows |
+| `automation/.env` | `COMPOSIO_API_KEY` | Slack and Sheets |
 
-- **NVIDIA** vision reasoning on NIM (the Cosmos physical-AI reasoner where GPUs
-  are available, a Nemotron vision-language model on hosted inference), plus
-  **Ultralytics YOLO** by default or optional **RF-DETR** for local grounding.
-- **MediaPipe Tasks Vision** for browser-side hand landmarks, with server-side
-  pose and OpenCV motion fallbacks.
-- **Composio** for Sheets and Slack.
-- **FastAPI** and SQLite for the workflow engine, **React** and **Vite** for the
-  dashboard, **OpenCV** for frame sampling.
+Without Docker, set the same `API_TOKEN` in `automation/.env` and `perception/.env`.
 
-## Architecture
+### Before you expose it
 
-Three services talk over one HTTP event contract, so each half can run and be
-tested on its own.
+Everything listens on 127.0.0.1. One shared token is not a user system, so add real accounts before you let other people in.
 
-```
-perception/    video to vision-reasoner detections to events (Python)
-automation/    events to triggers to deterministic workflow actions (FastAPI)
-dashboard/     live event feed, workflow builder, and run activity (React)
-shared/        event and workflow schemas, the contract between the halves
-demo/          placeholder (mock) events
-sample_data/   evaluation clips, with their sources and licences
-deploy/        Docker images and the edge camera-gateway bundle
-```
+The API refuses camera addresses that point at this machine, link-local ranges or cloud metadata, and it doesn't follow HTTP redirects. It checks the address you type. An RTSP redirect, an HLS playlist that points elsewhere, or a DNS name that changes its answer can still reach other hosts, so add only cameras you trust.
 
-Perception runs at the edge, next to the camera. Local grounding and tracking
-stay beside the camera. A configured hosted vision reasoner receives sampled
-frames; a self-hosted reasoner keeps the complete video path local. Small event
-payloads are posted to the automation service, which can live anywhere. See
-[PLAN.md](PLAN.md) for the full architecture and
-[docs/CAMERA_INTEGRATION.md](docs/CAMERA_INTEGRATION.md) for how cameras connect.
-
-## Getting started
-
-You need Docker and Docker Compose. For local development without Docker, use
-Node 22 or newer for the dashboard and Python 3.11 or newer for the services.
-
-```bash
-cp .env.example .env   # then set API_TOKEN in it
-make up       # build and supervise dashboard, automation, and perception
-make logs     # follow all service logs
-make down
-```
-
-Docker Compose health-checks each service and restarts failures. The automation
-database lives in the named `automation-data` volume, including durable workflow
-cooldown claims and inventory counts, so restarts do not reset them. Enable the
-optional LAN camera gateway with
-`docker compose --profile camera-gateway up --build -d`. The gateway listens on
-127.0.0.1 only, so use it with perception run directly on the same machine.
-
-Open http://localhost:5173 and sign in with your `API_TOKEN`. Ports are published
-on 127.0.0.1 only.
-
-## Configuration
-
-Democracy starts empty and fails closed when required services or credentials
-are unavailable. Copy each `.env.example` and configure the deployment:
-
-- `.env` (Docker Compose): `API_TOKEN` and `CORS_ORIGINS` for both services.
-  Without Docker, set the same `API_TOKEN` in `automation/.env` and
-  `perception/.env`.
-- `perception/.env`: `NVIDIA_API_KEY` for the vision reasoner.
-  `OBJECT_DETECTOR_PROVIDER` selects `yolo` (the default) or the separately
-  installed `rfdetr` adapter. `YOLO_MODEL`, `YOLO_CONF`, and `YOLO_IMGSZ` tune
-  the default accuracy/latency tradeoff. `--mock` is explicit test mode only.
-- `automation/.env`: `COMPOSIO_API_KEY` for Sheets and Slack.
-- `dashboard/.env`: `VITE_AUTOMATION_URL` and `VITE_PERCEPTION_URL` point the UI
-  at the two backends. The pinned MediaPipe asset URLs have optional overrides
-  for self-hosted or air-gapped deployments.
-
-Every API route except `/health` needs `Authorization: Bearer $API_TOKEN`, and
-with no token set the services refuse everything. The console asks for the token
-at sign-in and keeps it in the browser tab's `sessionStorage`. Images and streams
-use signed URLs that expire in two minutes. One shared token is not per-user
-access control, so add that before exposing a deployment to other people.
-
-Over the API, camera sources are limited to device indexes and `rtsp`/`http(s)`
-URLs that are not loopback, link-local or cloud metadata addresses. Set
-`ALLOW_LOCAL_SOURCES=1` in `perception/.env` to allow files, screen and window
-capture too. HTTP redirects are not followed, and only `rtsp` sources go through
-go2rtc. The check covers the address you enter: an RTSP redirect, an HLS
-playlist that points elsewhere, or a DNS name that changes its answer can still
-reach other hosts, so add only cameras you trust.
-
-See [perception/OPTIONAL_VISION_BACKENDS.md](perception/OPTIONAL_VISION_BACKENDS.md)
-for isolated dependency lanes, reproducible detector benchmarks, and promotion
-gates for RF-DETR, SAHI, dedicated MediaPipe workers, and Grounded SAM 2.
-
-## Testing
+## Tests
 
 ```bash
 make check
 ```
 
-The first run creates an isolated `.venv-check` with only the Python packages the
-automation and perception suites need, and installs the dashboard's packages. It
-needs Python, Node and Docker Compose. The check runs both Python suites, the
-dashboard interaction tests, the production dashboard build, and Docker Compose
-configuration validation.
+This runs both Python suites, the dashboard tests and build, and checks the Compose file. It needs Python 3.11 or newer, Node 22 or newer and Docker Compose, and sets up its own packages the first time.
 
-These checks stay external on purpose and are not reported as verified by the
-local suite:
+It does not cover a physical camera on a LAN, a live third-party MCP server, or Composio with linked accounts.
 
-- a physical ONVIF/RTSP camera on the same LAN;
-- live third-party MCP destinations;
-- Composio tool execution with linked destination accounts.
+## Team
 
-## Roadmap
-
-- Package perception and the go2rtc gateway as a single edge bundle for a
-  mini-PC or Raspberry Pi in the shop.
-- Add the cloud-camera bridges (Wyze, Nest, Ring) behind the same gateway.
-- Run the Cosmos physical-AI reasoner self-hosted on a GPU box once one is
-  available, in place of the hosted vision-language fallback.
-- Secret storage for camera and destination credentials.
+Built by [Toyeshh Medikonda](https://github.com/toyeshhm), [Huzaifa Rehan](https://github.com/MrFibonacc1), [Ethan Zhou](https://github.com/ethanzhoucool) and [michaelmzl](https://github.com/michaelmzl).
