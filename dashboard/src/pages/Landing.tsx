@@ -87,8 +87,9 @@ export function Landing({ onOpen }: { onOpen: () => void }) {
           <h2>Tell it what to watch for.</h2>
           <p>
             Name any problem in your own words and a vision model checks frames from that camera for it. Name nothing
-            and the model says what it sees. An object detector then drops anything whose objects aren't in the
-            picture. It can't tell whether the action happened, so some wrong findings still get through.
+            and the model says what it sees. An object detector then drops a finding unless it sees at least one
+            thing the finding names. A person counts, and it can't tell whether the action happened, so some wrong
+            findings still get through.
           </p>
           <ul className="shelf" aria-label="Examples of what you can name">
             {SEEN.map(({ name, where }) => (

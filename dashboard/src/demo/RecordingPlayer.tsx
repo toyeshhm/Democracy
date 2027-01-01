@@ -131,8 +131,8 @@ function Clip({ clip, recording }: { clip: RecordedClip; recording: Recording })
             <p className="text-sm text-muted-foreground">
               {clip.checks.length} frames went to {recording.reasoner}
               {!recording.reasoner.startsWith('nvidia/') && ', not the NVIDIA model Democracy uses by default'}.
-              The boxes come from {recording.detector}. It checks that the objects in a finding are in the
-              picture, not that the action happened. Each finding was checked against the clip after the run.
+              The boxes come from {recording.detector}. It checks that at least one thing a finding names, often
+              just the person, is in the picture. It can't check that the action happened. Each finding was checked against the clip after the run.
             </p>
           </div>
           {found.length === 0 && <p className="text-sm">It reported nothing in this clip.</p>}

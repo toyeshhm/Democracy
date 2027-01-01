@@ -12,11 +12,11 @@ It is not a safety system. It can miss things and get them wrong, and it does no
 
 ## What it does
 
-![The console overview, with cameras, recent workflow runs and the live event feed](docs/images/overview.png)
+![The recorded run in the console: a store cooler clip with the detector's boxes, and the two findings beside it, one marked wrong](docs/images/overview.png)
 
 **Watches for what you name.** Type an event in your own words, such as `spill`, `blocked_exit` or `missing_ppe`, and a vision model checks frames from that camera for it. There is no fixed list of classes.
 
-**Checks its own guesses.** Name nothing and the vision model says what it sees. A local object detector then looks at the same frame, and a finding is dropped if its objects aren't there. That catches invented objects, not invented actions: in the recorded run at `/demo`, 1 of the 2 findings is wrong, because a shopper was standing at a cooler that was still shut. The detector knows 80 everyday objects and no spills, so name a spill if you want to hear about one.
+**Checks its own guesses.** Name nothing and the vision model says what it sees. A local object detector then looks at the same frame, and a finding is dropped unless the detector sees at least one thing it names. A person counts, so an invented object next to a real person can still get through, and so can an invented action. In the recorded run at `/demo`, 1 of the 2 findings is wrong, because a shopper was standing at a cooler that was still shut. The detector knows 80 everyday objects and no spills, so name a spill if you want to hear about one.
 
 **Runs your workflow.** Pick what to react to (event, zone, confidence, cooldown), then line up the steps. Drag them together in the builder, or describe what you want and edit the draft.
 

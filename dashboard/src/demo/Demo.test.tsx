@@ -68,6 +68,9 @@ describe('/demo', () => {
     await userEvent.click(screen.getByRole('button', { name: clip.camera.name }))
     expect(screen.getByText(REVIEW[wrong[0]!.event_id]!.note)).toBeInTheDocument()
     expect(screen.getAllByText('Wrong:')).toHaveLength(wrong.length)
+    await userEvent.click(screen.getByRole('button', { name: 'Event log' }))
+    await screen.findAllByRole('heading', { name: 'Event log' })
+    expect(screen.getAllByText('Wrong:')).toHaveLength(wrong.length)
   })
 
   it('closes the phone menu once a page is picked', async () => {

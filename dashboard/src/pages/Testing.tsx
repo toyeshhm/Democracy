@@ -1134,7 +1134,7 @@ export function Testing({ store }: { store: Store }) {
                   <Badge
                     variant="outline"
                     className="gap-1 whitespace-nowrap"
-                    title={result.grounding_model ? `Boxes from ${result.grounding_model}` : 'Object detector confirmed findings'}
+                    title={result.grounding_model ? `Boxes from ${result.grounding_model}` : 'Boxes from the object detector'}
                   >
                     <ShieldCheck className="size-3" /> grounded
                   </Badge>
@@ -1464,7 +1464,7 @@ function GroundingNote({
     return (
       <div className="mt-1 inline-flex items-center gap-1 text-xs text-olive">
         <ShieldCheck className="size-3" />
-        Confirmed by object detector{seen && `: ${seen}`}
+        Seen by object detector{seen && `: ${seen}`}
       </div>
     )
   }

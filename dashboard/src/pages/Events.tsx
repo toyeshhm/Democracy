@@ -2,6 +2,7 @@ import { useMemo, useState } from 'react'
 import type { Store } from '../store'
 import type { EventType, Run } from '../types'
 import { eventMeta } from '../constants'
+import { REVIEW } from '../demo/review'
 import { timeAgo } from '../util'
 import { Card, CardContent } from '@/components/ui/card'
 import { Badge } from '@/components/ui/badge'
@@ -168,6 +169,7 @@ export function Events({ store }: { store: Store }) {
                     </div>
                     <div className="min-w-0 flex-1">
                       <div className="text-sm font-medium">
+                        {REVIEW[e.event_id]?.wrong && <span className="text-destructive">Wrong: </span>}
                         {m.label}
                         <span className="ml-2 font-normal text-muted-foreground">
                           {e.location}
