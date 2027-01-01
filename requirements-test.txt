@@ -8,3 +8,4 @@ opencv-python-headless>=4.10
 python-dotenv>=1.0
 python-multipart>=0.0.9
 requests>=2.32
+uvicorn==0.51.0
