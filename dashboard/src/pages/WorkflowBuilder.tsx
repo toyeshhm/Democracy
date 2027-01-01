@@ -643,7 +643,7 @@ function TriggerNode({ data, selected }: NodeProps) {
           {sched ? <Clock className="size-4" /> : <EventIcon type={t.event_type ?? '*'} className="size-4" />}
         </div>
         <div className="min-w-0">
-          <div className="text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">
+          <div className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
             {sched ? 'On schedule' : 'When'}
           </div>
           <div className="truncate text-sm font-medium">
@@ -678,7 +678,7 @@ function StepNode({ data, selected }: NodeProps) {
           <Ico className="size-4" />
         </div>
         <div className="min-w-0">
-          <div className="text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">
+          <div className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
             {meta?.label ?? step.type}
           </div>
           <div className="truncate text-sm font-medium">{stepSummary(step)}</div>
@@ -1136,7 +1136,7 @@ function McpConfig({
 function TemplateHint() {
   return (
     <span className={cn('block text-xs text-muted-foreground')}>
-      Variables: <code className="text-[11px]">{TEMPLATE_VARS}</code>
+      Variables: <code className="text-xs">{TEMPLATE_VARS}</code>
     </span>
   )
 }

@@ -13,7 +13,7 @@ export function StatusDot({
 }) {
   const color =
     status === 'live' || status === 'connected'
-      ? 'bg-emerald-500'
+      ? 'bg-olive'
       : status === 'connecting' || status === 'paused'
         ? 'bg-amber-500'
         : status === 'error'
@@ -139,7 +139,7 @@ export function GroundingBadge({
       <Badge
         variant="outline"
         title={`The vision model was ${vlmPct} confident, but the object detector didn't corroborate it, so the effective confidence is ${fusedPct}.`}
-        className={cn('gap-1 font-normal bg-amber-500/10 border-amber-500/40 text-amber-600', className)}
+        className={cn('gap-1 font-normal bg-amber-500/10 border-amber-500/40 text-amber-800', className)}
       >
         <span className="opacity-80">VLM {vlmPct}</span>
         <span className="opacity-60">→</span>
@@ -152,10 +152,10 @@ export function GroundingBadge({
   let toneClass: string
   let label: string
   if (grounded === true) {
-    toneClass = 'bg-emerald-500/10 border-emerald-500/40 text-emerald-600'
+    toneClass = 'bg-olive/10 border-olive/40 text-olive'
     label = objNames ? `confirmed · ${objNames}` : 'confirmed by detector'
   } else if (grounded === false) {
-    toneClass = 'bg-amber-500/10 border-amber-500/40 text-amber-600'
+    toneClass = 'bg-amber-500/10 border-amber-500/40 text-amber-800'
     label = 'unconfirmed by detector'
   } else {
     toneClass = 'bg-muted border-muted text-muted-foreground'

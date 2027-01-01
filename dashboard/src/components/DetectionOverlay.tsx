@@ -297,7 +297,7 @@ export function DetectionOverlay({
           }}
           data-track-state={boxes[index].state ?? 'confirmed'}
         >
-          <span className={`absolute -top-px left-0 -translate-y-full whitespace-nowrap rounded-t-sm px-1.5 py-0.5 text-[10px] font-semibold leading-none shadow-sm ${
+          <span className={`absolute -top-px left-0 -translate-y-full whitespace-nowrap rounded-t-sm px-1.5 py-0.5 text-xs font-semibold leading-none shadow-sm ${
             boxes[index].state === 'lost'
               ? 'bg-slate-400 text-slate-950'
               : boxes[index].kind === 'motion'

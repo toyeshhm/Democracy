@@ -1,7 +1,6 @@
 import {
   Sidebar,
   SidebarContent,
-  SidebarFooter,
   SidebarGroup,
   SidebarGroupContent,
   SidebarHeader,
@@ -67,8 +66,8 @@ export function AppSidebar({ view, onChange, counts }: Props) {
       <SidebarHeader>
         <div className="flex items-center gap-2.5 px-2 py-2">
           <div className="leading-tight">
-            <div className="font-display text-base font-medium tracking-tight">Democracy</div>
-            <div className="text-xs text-muted-foreground">Console</div>
+            <div className="font-display text-xl font-bold tracking-tight">Democracy</div>
+            <div className="text-sm text-sidebar-foreground/75">Console</div>
           </div>
         </div>
       </SidebarHeader>
@@ -98,12 +97,6 @@ export function AppSidebar({ view, onChange, counts }: Props) {
           </SidebarGroupContent>
         </SidebarGroup>
       </SidebarContent>
-
-      <SidebarFooter>
-        <div className="px-2 py-1.5 text-xs text-muted-foreground">
-          Camera events → workflow actions.
-        </div>
-      </SidebarFooter>
     </Sidebar>
   )
 }

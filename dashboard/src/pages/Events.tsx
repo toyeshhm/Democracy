@@ -31,8 +31,8 @@ function actionLabel(state: ActionState) {
 }
 
 function actionClasses(state: ActionState) {
-  if (state === 'action_needed') return 'bg-amber-500/10 border-amber-500/40 text-amber-500'
-  if (state === 'action_done') return 'bg-emerald-500/10 border-emerald-500/40 text-emerald-500'
+  if (state === 'action_needed') return 'bg-amber-500/10 border-amber-500/40 text-amber-800'
+  if (state === 'action_done') return 'bg-olive/10 border-olive/40 text-olive'
   return 'bg-muted border-muted text-muted-foreground'
 }
 
@@ -198,7 +198,7 @@ export function Events({ store }: { store: Store }) {
                       <div className="text-sm font-semibold tabular-nums" style={{ color: m.color }}>
                         {Math.round(e.confidence * 100)}%
                       </div>
-                      <div className="text-[10px] uppercase tracking-wide text-muted-foreground/70">
+                      <div className="text-xs uppercase tracking-wide text-muted-foreground/70">
                         fused
                       </div>
                       <div className="text-xs text-muted-foreground">{timeAgo(e.timestamp)}</div>

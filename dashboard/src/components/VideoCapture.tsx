@@ -629,7 +629,7 @@ export function VideoCapture({
       {summary && !error && (
         <div className="flex flex-wrap items-center gap-2 text-xs">
           <span className="inline-flex items-center gap-1 text-muted-foreground">
-            <Check className="size-3.5 text-emerald-500" /> {summary}
+            <Check className="size-3.5 text-olive" /> {summary}
           </span>
           {lastEvents.map((e) => {
             const m = eventMeta(e.event_type)

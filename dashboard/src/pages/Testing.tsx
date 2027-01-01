@@ -981,7 +981,7 @@ export function Testing({ store }: { store: Store }) {
                   <span className="font-medium text-foreground">{fileMeta.name}</span>
                 </div>
                 <span>Type: {fileMeta.type || 'unknown'} · Size: {Math.round(fileMeta.size / 1024)} KB</span>
-                {busy && <span className="text-amber-500">Test is still running.</span>}
+                {busy && <span className="text-amber-800">Test is still running.</span>}
               </div>
             ) : (
               <div className="flex flex-col items-center gap-2 p-8 text-center text-sm text-muted-foreground">
@@ -1217,7 +1217,7 @@ export function Testing({ store }: { store: Store }) {
                           {v.error ? (
                             <span className="text-xs font-normal text-destructive">error</span>
                           ) : fired ? (
-                            <span className="inline-flex items-center gap-1 text-xs font-normal text-emerald-500">
+                            <span className="inline-flex items-center gap-1 text-xs font-normal text-olive">
                               <Check className="size-3" /> fires event
                             </span>
                           ) : v.detected ? (
@@ -1338,7 +1338,7 @@ function WorkflowRunCard({ run }: { run: Run }) {
           className={cn(
             'capitalize',
             run.status === 'running' && 'border-primary/40 text-primary',
-            run.status === 'done' && 'border-emerald-500/40 text-emerald-500',
+            run.status === 'done' && 'border-olive/40 text-olive',
             run.status === 'failed' && 'border-destructive/40 text-destructive',
           )}
         >
@@ -1354,7 +1354,7 @@ function WorkflowRunCard({ run }: { run: Run }) {
               {step.status === 'running' ? (
                 <Loader2 className="size-3.5 animate-spin text-primary" />
               ) : step.status === 'done' ? (
-                <Check className="size-3.5 text-emerald-500" />
+                <Check className="size-3.5 text-olive" />
               ) : step.status === 'failed' ? (
                 <span className="inline-block size-2 rounded-full bg-destructive" />
               ) : step.status === 'skipped' ? (
@@ -1462,14 +1462,14 @@ function GroundingNote({
       .slice(0, 3)
       .join(', ')
     return (
-      <div className="mt-1 inline-flex items-center gap-1 text-xs text-emerald-600">
+      <div className="mt-1 inline-flex items-center gap-1 text-xs text-olive">
         <ShieldCheck className="size-3" />
         Confirmed by object detector{seen && `: ${seen}`}
       </div>
     )
   }
   return (
-    <div className="mt-1 inline-flex items-center gap-1 text-xs text-amber-700">
+    <div className="mt-1 inline-flex items-center gap-1 text-xs text-amber-800">
       <ShieldAlert className="size-3" />
       Not corroborated by object detector — confidence reduced
     </div>
@@ -1710,7 +1710,7 @@ function VideoResults({ r, minConf }: { r: DetectResult; minConf: number }) {
                 <div className="flex items-center gap-2 text-sm font-medium">
                   {m.label}
                   {s.fired ? (
-                    <span className="inline-flex items-center gap-1 text-xs font-normal text-emerald-500">
+                    <span className="inline-flex items-center gap-1 text-xs font-normal text-olive">
                       <Check className="size-3" /> fires event
                     </span>
                   ) : (
