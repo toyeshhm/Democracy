@@ -85,7 +85,7 @@ class CameraAcceptanceTests(unittest.TestCase):
 
     def test_real_sample_video_reaches_capture_buffer(self):
         root = Path(__file__).resolve().parents[2]
-        clip = root / "sample_data" / "19_merl_shelf_interaction_1_1.mp4"
+        clip = root / "sample_data" / "06_warehouse_corner_cctv.mp4"
         self.assertTrue(clip.exists())
         registry = CameraRegistry(Config.from_env(), automation_url="http://127.0.0.1:9")
         state = registry.create(
