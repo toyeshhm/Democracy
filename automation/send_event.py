@@ -10,11 +10,14 @@ surface), so `event_type` here is free-form:
 """
 
 import argparse
+import os
 import re
 import uuid
 from datetime import datetime, timezone
 
 import httpx
+
+import envload  # noqa: F401  — loads automation/.env, where API_TOKEN lives
 
 # Convenience defaults for a few common types; anything else works too.
 DETAILS = {
@@ -52,7 +55,8 @@ def main() -> None:
         "location": args.zone,
         "payload": payload,
     }
-    r = httpx.post(f"{args.url}/events", json=event, timeout=10)
+    headers = {"Authorization": f"Bearer {os.environ.get('API_TOKEN', '')}"}
+    r = httpx.post(f"{args.url}/events", json=event, headers=headers, timeout=10)
     print(r.status_code, r.json())
 
 

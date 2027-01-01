@@ -15,6 +15,7 @@ import asyncio
 import json
 import math
 import os
+import re
 import sys
 import tempfile
 import time
@@ -22,13 +23,14 @@ from collections import OrderedDict
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import asynccontextmanager
 from datetime import datetime, timezone
+from pathlib import Path
 from uuid import uuid4
 
 import cv2
 import numpy as np
 from fastapi import FastAPI, File, Form, HTTPException, Query, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import JSONResponse, Response, StreamingResponse
+from fastapi.responses import FileResponse, JSONResponse, Response, StreamingResponse
 from pydantic import BaseModel, Field
 
 from . import emit as emit_mod
@@ -51,6 +53,7 @@ from .tracking import (
     focus_candidates,
     motion_candidates,
 )
+from shared.auth import RequireToken, sign_path
 from shared.event_normalization import is_supported_finding
 
 _cfg = Config.from_env()
@@ -70,9 +73,15 @@ async def _lifespan(_app: FastAPI):
 app = FastAPI(title="democracy perception detect API", lifespan=_lifespan)
 _cors_origins = [
     origin.strip()
-    for origin in os.environ.get("CORS_ORIGINS", "").split(",")
+    for origin in os.environ.get("CORS_ORIGINS", "http://localhost:5173").split(",")
     if origin.strip()
 ]
+# What an <img> may load with a signed URL instead of the bearer header.
+_SIGNABLE = re.compile(
+    r"/cameras/[A-Za-z0-9_-]+/(?:stream\.mjpg|latest\.jpg)|/snapshots/[A-Za-z0-9_-]+\.jpg"
+)
+app.add_middleware(RequireToken, signable=_SIGNABLE)
+# Added last so it is outermost: preflights and 401s still get CORS headers.
 app.add_middleware(
     CORSMiddleware,
     allow_origins=_cors_origins,
@@ -1051,6 +1060,28 @@ async def camera_stream(cam_id: str):
             "X-Accel-Buffering": "no",
         },
     )
+
+
+class SignRequest(BaseModel):
+    """Request body for POST /sign."""
+
+    path: str
+
+
+@app.post("/sign")
+def sign_url(body: SignRequest) -> dict[str, str]:
+    """A short-lived URL for one stream or image, for use in an <img>."""
+    if not _SIGNABLE.fullmatch(body.path):
+        raise HTTPException(status_code=422, detail="that path cannot be signed")
+    return {"path": sign_path(body.path)}
+
+
+@app.get("/snapshots/{name}")
+def snapshot(name: str) -> FileResponse:
+    path = Path(_cfg.snapshot_dir).resolve() / name
+    if not _SIGNABLE.fullmatch(f"/snapshots/{name}") or not path.is_file():
+        raise HTTPException(status_code=404, detail="unknown snapshot")
+    return FileResponse(path, media_type="image/jpeg")
 
 
 class ResolveRequest(BaseModel):

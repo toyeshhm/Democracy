@@ -51,8 +51,8 @@ DEFAULT_MODEL = "nvidia/nemotron-nano-12b-v2-vl"
 DEFAULT_DISCOVER_MODEL = "meta/llama-3.2-90b-vision-instruct"
 
 DEFAULT_AUTOMATION_URL = "http://localhost:8000"
-# Static host for saved frames; see snapshot_server.py. None → emit local paths.
-DEFAULT_SNAPSHOT_BASE_URL = "http://localhost:8001"
+# Where saved frames are served: perception.server, at /snapshots/. None → emit local paths.
+DEFAULT_SNAPSHOT_BASE_URL = "http://localhost:8008"
 
 # Grounding: NVIDIA's hosted open-vocabulary object detector (Grounding DINO).
 # Used as a fast, cheap second opinion to confirm/deny the VLM's discovery

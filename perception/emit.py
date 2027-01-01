@@ -9,6 +9,8 @@ from pathlib import Path
 
 import requests
 
+from shared.auth import auth_headers
+
 # Load the shared event schema once for optional validation.
 _SCHEMA_PATH = Path(__file__).resolve().parents[1] / "shared" / "event_schema.json"
 try:
@@ -83,7 +85,8 @@ class Emitter:
 
         try:
             resp = self._session.post(
-                f"{self.automation_url.rstrip('/')}/events", json=event, timeout=5
+                f"{self.automation_url.rstrip('/')}/events", json=event,
+                headers=auth_headers(), timeout=5,
             )
             resp.raise_for_status()
             self.sent += 1

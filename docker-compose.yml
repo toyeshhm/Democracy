@@ -8,6 +8,8 @@ services:
         required: false
     environment:
       AUTOMATION_DB: /data/automation.db
+      API_TOKEN: ${API_TOKEN:-}
+      CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost:5173}
     ports: ["8000:8000"]
     volumes: ["automation-data:/data"]
     restart: unless-stopped
@@ -27,6 +29,8 @@ services:
     environment:
       AUTOMATION_URL: http://automation:8000
       SNAPSHOT_BASE_URL: http://localhost:8008
+      API_TOKEN: ${API_TOKEN:-}
+      CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost:5173}
     ports: ["8008:8008"]
     volumes: ["perception-snapshots:/app/perception/snapshots"]
     depends_on:

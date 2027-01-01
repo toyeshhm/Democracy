@@ -36,6 +36,7 @@ import composio_status
 import generate
 import scheduler
 import storage
+from shared.auth import RequireToken
 from shared.event_normalization import normalize_event
 
 _SHARED = os.path.join(os.path.dirname(__file__), "..", "shared")
@@ -47,9 +48,11 @@ with open(os.path.join(_SHARED, "workflow_schema.json")) as f:
 app = FastAPI(title="democracy automation")
 _cors_origins = [
     origin.strip()
-    for origin in os.environ.get("CORS_ORIGINS", "").split(",")
+    for origin in os.environ.get("CORS_ORIGINS", "http://localhost:5173").split(",")
     if origin.strip()
 ]
+app.add_middleware(RequireToken)
+# Added last so it is outermost: preflights and 401s still get CORS headers.
 app.add_middleware(
     CORSMiddleware,
     allow_origins=_cors_origins,
