@@ -56,6 +56,14 @@ class ConfigTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "OBJECT_DETECTOR_PROVIDER"):
                 Config.from_env()
 
+    def test_discovery_uses_the_chosen_model_unless_told_otherwise(self):
+        env = {"VLM_MODEL": "my/model"}
+        with patch.dict(os.environ, env, clear=False):
+            os.environ.pop("VLM_DISCOVER_MODEL", None)
+            self.assertEqual(Config.from_env().discover_model, "my/model")
+        with patch.dict(os.environ, {**env, "VLM_DISCOVER_MODEL": "other/model"}, clear=False):
+            self.assertEqual(Config.from_env().discover_model, "other/model")
+
 
 if __name__ == "__main__":
     unittest.main()

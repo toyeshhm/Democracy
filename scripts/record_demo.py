@@ -15,10 +15,6 @@ Needs ffmpeg, and both services' requirements in one environment:
         -r perception/requirements.txt -r automation/requirements.txt
     NVIDIA_API_KEY=... perception/.venv/bin/python scripts/record_demo.py
     perception/.venv/bin/python scripts/record_demo.py --mock --out /tmp/rec
-
-NVIDIA retired the default discovery model (410 Gone on 2026-12-31). Until the
-default changes, also set VLM_DISCOVER_MODEL to a vision model it still serves,
-and VLM_MAX_TOKENS=4096 if that model reasons before it answers.
 """
 from __future__ import annotations
 

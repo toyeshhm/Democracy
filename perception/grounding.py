@@ -1,6 +1,6 @@
 """Low-latency object grounding via NVIDIA's hosted Grounding DINO NIM.
 
-The VLM discovery pass (a big model like llama-3.2-90b) is good at *reasoning*
+The VLM discovery pass is good at *reasoning*
 about a scene — "this looks like a spill", "a forklift is close to a person" —
 but it hallucinates and it's slow. Grounding DINO is an open-vocabulary object
 detector: give it a comma-separated list of phrases ("spill, forklift, person")

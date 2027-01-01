@@ -20,7 +20,7 @@ LLM_BASE_URL = (
     or os.environ.get("VLM_BASE_URL")
     or "https://integrate.api.nvidia.com/v1"
 )
-LLM_MODEL = os.environ.get("LLM_MODEL") or os.environ.get("VLM_MODEL") or "nvidia/nemotron-nano-12b-v2-vl"
+LLM_MODEL = os.environ.get("LLM_MODEL") or os.environ.get("VLM_MODEL") or "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning"
 LLM_API_KEY = os.environ.get("NVIDIA_API_KEY") or os.environ.get("LLM_API_KEY")
 
 _SYSTEM = """You convert a plain-English request into ONE Democracy automation \
@@ -99,7 +99,7 @@ def _call_llm(description: str) -> str:
                 {"role": "user", "content": description},
             ],
             "temperature": 0.2,
-            "max_tokens": 900,
+            "max_tokens": 4096,
         },
         timeout=90,
     )

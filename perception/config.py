@@ -31,24 +31,13 @@ def _load_env() -> None:
 # a self-hosted NIM container exposes the same shape on its own host:port.
 DEFAULT_BASE_URL = "https://integrate.api.nvidia.com/v1"
 
-# Default is a Nemotron-VL model that IS served on hosted inference
-# (integrate.api.nvidia.com) and verified to read frames + return our JSON.
-#   - Cosmos reasoner (Cosmos 3 Super / `nvidia/cosmos-reason2-8b`) is the
-#     intended primary, but 404s on hosted inference for our account — it needs
-#     a self-hosted NIM container / GPU access. Deploy the NIM on Baseten
-#     (see deploy/baseten-cosmos3/) and point VLM_BASE_URL at the Baseten model
-#     endpoint, VLM_API_KEY at your Baseten key, VLM_AUTH_SCHEME=api-key, and
-#     VLM_MODEL at the served model id.
-#   - `nvidia/nemotron-3-nano-omni-30b-a3b-reasoning` is a larger hosted
-#     alternative (reasoning; emits <think> blocks we already strip).
-DEFAULT_MODEL = "nvidia/nemotron-nano-12b-v2-vl"
-
-# Two-tier detection: a stronger model does the open-ended DISCOVERY pass (the
-# hard "what actionable events are here?" reasoning), while the fast/cheap
-# DEFAULT_MODEL handles targeted per-frame yes/no verification. llama-3.2-90b is
-# the strongest image reasoner verified callable on hosted inference right now.
-# Set VLM_DISCOVER_MODEL="" (empty) to use VLM_MODEL for discovery too.
-DEFAULT_DISCOVER_MODEL = "meta/llama-3.2-90b-vision-instruct"
+# A vision model NVIDIA's hosted API listed on 2026-12-31. NVIDIA retires these
+# without much notice: if every call fails with 404 or 410, pick another from
+# https://integrate.api.nvidia.com/v1/models and set VLM_MODEL. To host Cosmos yourself
+# instead, see deploy/baseten-cosmos3/.
+DEFAULT_MODEL = "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning"
+# This model reasons before it answers, and the reasoning counts as output.
+DEFAULT_MAX_TOKENS = 4096
 
 DEFAULT_AUTOMATION_URL = "http://localhost:8000"
 # Where saved frames are served: perception.server, at /snapshots/. None → emit local paths.
@@ -107,8 +96,8 @@ class Config:
         # auth_scheme selects the header: "bearer" (Authorization: Bearer, the
         # NVIDIA/OpenAI default) or "api-key" (Api-Key: ..., Baseten's scheme).
         model = os.getenv("VLM_MODEL", DEFAULT_MODEL)
-        # Empty VLM_DISCOVER_MODEL → reuse the primary model for discovery too.
-        discover_model = os.getenv("VLM_DISCOVER_MODEL", DEFAULT_DISCOVER_MODEL) or model
+        # Optional: a stronger model for the open-ended discovery pass.
+        discover_model = os.getenv("VLM_DISCOVER_MODEL") or model
         api_key = os.getenv("VLM_API_KEY") or os.getenv("NVIDIA_API_KEY")
         provider = os.getenv("OBJECT_DETECTOR_PROVIDER", "yolo").strip().lower()
         provider = {"rf-detr": "rfdetr", "rf_detr": "rfdetr"}.get(provider, provider)
@@ -127,7 +116,7 @@ class Config:
             snapshot_dir=os.getenv("SNAPSHOT_DIR", "snapshots"),
             request_timeout=float(os.getenv("VLM_TIMEOUT", "60")),
             temperature=float(os.getenv("VLM_TEMPERATURE", "0.1")),
-            max_tokens=int(os.getenv("VLM_MAX_TOKENS", "512")),
+            max_tokens=int(os.getenv("VLM_MAX_TOKENS", str(DEFAULT_MAX_TOKENS))),
             # Object detection is a required local safety layer. Legacy
             # GROUNDING_BACKEND/GROUNDING_ENABLED settings cannot disable it.
             grounding_enabled=True,

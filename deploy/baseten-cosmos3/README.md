@@ -2,7 +2,7 @@
 
 Deploy NVIDIA's Cosmos physical-AI reasoner (the downloadable `cosmos-reason1-7b`
 NIM) as a self-hosted, autoscaling endpoint on Baseten, then point the perception
-service at it. This replaces the hosted `nemotron-nano-12b-v2-vl` fallback with a
+service at it. This replaces the hosted default model with a
 Cosmos reasoner running on your own GPU.
 
 > Why this NIM: Cosmos reasoner (`cosmos-reason2-8b`) on build.nvidia.com is a

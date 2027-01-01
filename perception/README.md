@@ -104,14 +104,12 @@ your `NVIDIA_API_KEY` from any working directory.
 ## Notes / decisions
 
 - **Model** is configurable (`VLM_MODEL` / `--model`). Default is
-  `nvidia/nemotron-nano-12b-v2-vl`, a Nemotron-VL model verified working on
-  hosted inference (build.nvidia.com); it reads frames and returns our JSON
-  verdict. NVIDIA's Cosmos physical-AI reasoner (`nvidia/cosmos-reason2-8b`)
-  is the intended primary, but it 404s on hosted inference for our account.
-  It needs a self-hosted NIM container / GPU access. Point `VLM_BASE_URL` at
-  that NIM and set `VLM_MODEL=nvidia/cosmos-reason2-8b` once GPUs are
-  available. The NIM call is OpenAI-compatible chat-completions with a base64
-  image part, so any of these drop in without code changes.
+  `nvidia/nemotron-3-nano-omni-30b-a3b-reasoning` on NVIDIA's hosted API.
+  `VLM_DISCOVER_MODEL` sets a different one for the open-ended pass. NVIDIA
+  retires hosted models, so if calls fail with 404 or 410, pick another from
+  <https://integrate.api.nvidia.com/v1/models>. Any OpenAI-compatible server that
+  accepts a base64 image works through `VLM_BASE_URL`; `deploy/baseten-cosmos3/`
+  hosts NVIDIA's Cosmos reasoner that way.
 - **`foot_traffic` is derived from `person_count`** over a sliding window
   (`--traffic-window`, default 30s), not a separate per-frame model call,
   since throughput is inherently temporal. A `foot_traffic` prompt still exists in
