@@ -38,7 +38,7 @@ from .gateway import redact
 from .tracking import motion_candidates
 from . import vlm as vlm_mod
 from .sampler import Frame, _is_file, _parse_screen, _parse_window, open_source, resolve_source
-from shared.event_normalization import is_supported_finding
+from shared.event_normalization import is_never_supported, is_supported_finding
 
 # Detections below this confidence are dropped, matching the pipeline/detect
 # defaults. Not part of the camera API surface — a sensible fixed floor.
@@ -387,6 +387,8 @@ class CameraWorker:
             return
 
         for event_type in self.events:
+            if is_never_supported(event_type):
+                continue
             try:
                 verdict = detector.detect(frame.image, event_type)
             except Exception:

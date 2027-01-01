@@ -21,7 +21,7 @@ from . import grounding as grounding_mod
 from . import sampler as sampler_mod
 from . import vlm as vlm_mod
 from .detector_factory import DetectorProvider
-from shared.event_normalization import is_supported_finding
+from shared.event_normalization import is_never_supported, is_supported_finding
 
 
 class TrafficAggregator:
@@ -78,7 +78,7 @@ def run(cfg, args, detector_provider: DetectorProvider | None = None) -> int:
 
     events = [e.strip() for e in args.events.split(",") if e.strip()]
     discovery = not events  # no explicit types → open-ended discovery
-    per_frame = [e for e in events if e != "foot_traffic"]
+    per_frame = [e for e in events if e != "foot_traffic" and not is_never_supported(e)]
     traffic = TrafficAggregator(args.traffic_window, args.fps) if "foot_traffic" in events else None
     # foot_traffic needs person counts to aggregate.
     if traffic and "person_count" not in per_frame:

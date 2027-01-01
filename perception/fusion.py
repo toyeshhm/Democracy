@@ -41,7 +41,6 @@ def frame_motion_score(previous, current) -> float | None:
 _PHRASE_HINTS: dict[str, list[str]] = {
     "spill": ["spill", "wet floor", "liquid on floor", "puddle"],
     "slip_hazard": ["wet floor", "spill", "puddle"],
-    "person_on_ground": ["person lying on floor", "fallen person", "person on ground"],
     "fall": ["person lying on floor", "fallen person"],
     "fight": ["people fighting", "person"],
     "aggression": ["people fighting", "person"],

@@ -66,6 +66,11 @@ def normalize_event(event: dict) -> dict:
     return normalized
 
 
+def is_never_supported(event_type: str) -> bool:
+    """Falls cannot be established: a person box says nothing about pose."""
+    return canonical_event_type(event_type) == "person_on_ground"
+
+
 def is_supported_finding(
     event_type: str,
     grounded: bool | None,
@@ -75,13 +80,12 @@ def is_supported_finding(
 ) -> bool:
     """Fail closed for findings a single still image cannot establish.
 
-    Falls require independent object grounding. Object interactions require
+    Falls are never accepted. Object interactions require
     both grounding and meaningful change from the preceding frame; a person
     merely sitting near an object is not evidence of picking it up.
     """
     canonical = canonical_event_type(event_type)
-    if canonical == "person_on_ground":
-        # A person box does not establish lying/falling pose.
+    if is_never_supported(canonical):
         return False
     if canonical in {"unattended_bag", "unattended_item"}:
         return grounded is True

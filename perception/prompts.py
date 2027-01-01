@@ -28,7 +28,7 @@ PRODUCT_CONTEXT = (
     "dispatching a cleanup, or notifying security. Only report events that are "
     "ACTIONABLE right now — something a staff member, security guard, or manager "
     "would get up and respond to. Examples of actionable: a spill or wet floor, "
-    "a blocked or propped-open exit, a fall or person on the ground, a fight or "
+    "a blocked or propped-open exit, a fight or "
     "aggression, a weapon, smoke or fire, an unattended bag, a long queue, "
     "overcrowding, a machine/vehicle too close to a person, an intrusion after "
     "hours, or a rapidly emptying/panicking crowd. "
@@ -66,7 +66,7 @@ _VERDICT_HINT = (
 _DISCOVER_HINT = (
     ' Respond with ONLY a JSON array (possibly empty) of findings, each exactly '
     'like: {"event_type": <short snake_case label you choose, e.g. "spill", '
-    '"blocked_exit", "person_on_ground", "overcrowding", '
+    '"blocked_exit", "overcrowding", '
     '"item_removed_from_shelf", "item_placed_in_bag">, '
     '"severity": <"low"|"medium"|"high">, '
     '"confidence": <number 0..1>, "count": <integer or null, e.g. number of '

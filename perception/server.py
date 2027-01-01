@@ -55,7 +55,7 @@ from .tracking import (
     motion_candidates,
 )
 from shared.auth import RequireToken, sign_path
-from shared.event_normalization import is_supported_finding
+from shared.event_normalization import is_never_supported, is_supported_finding
 
 _cfg = Config.from_env()
 
@@ -547,6 +547,7 @@ async def detect(
     # (arbitrary, caller-defined) type slugs.
     requested = [e.strip() for e in events.split(",") if e.strip()]
     discovery = not requested
+    requested = [e for e in requested if not is_never_supported(e)]
     tracking_key = source_id or zone
     semantic_captured_at = time.monotonic()
 
@@ -719,6 +720,7 @@ async def detect_video(
     # (arbitrary, caller-defined) type slugs.
     requested = [e.strip() for e in events.split(",") if e.strip()]
     discovery = not requested
+    requested = [e for e in requested if not is_never_supported(e)]
 
     # OpenCV needs a real file path, so buffer the upload to a temp file.
     raw = await file.read()

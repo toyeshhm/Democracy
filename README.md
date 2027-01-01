@@ -91,8 +91,8 @@ every detection and workflow run step by step.
 - **Open-ended perception:** the model names events itself, so the system is not
   limited to a handful of hard-coded classes.
 - **Grounded confidence:** VLM findings are fused with a local object detector, and
-  high-risk alerts like a person on the ground require independent visual
-  corroboration before they fire.
+  physical interactions also need visible motion between frames before they fire.
+  Fall detection is not supported.
 - **Live temporal tracking:** people remain visible while stationary; browser
   cameras use MediaPipe hand landmarks while a server-side pose model provides
   the fallback. Moving bottles, phones, and other known objects keep semantic
