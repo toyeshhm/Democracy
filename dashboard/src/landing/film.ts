@@ -132,6 +132,7 @@ export function playFilm(film: HTMLElement): () => void {
 
     const a = marks[Math.floor(now)]
     const b = marks[Math.min(LAST, Math.ceil(now))]
+    for (const { el } of pins) el.hidden = !a
     if (a && b) {
       for (const { el, at } of pins) {
         const left = x + (a[at][0] + (b[at][0] - a[at][0]) * (now % 1)) * iw

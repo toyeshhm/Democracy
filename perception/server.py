@@ -832,6 +832,7 @@ async def detect_video(
     # per frame as a list; in targeted mode we key by (frame, requested type).
     verdict_map: dict[tuple[int, str], object] = {}
     discovered: dict[int, list] = {}
+    failures: list[Exception] = []
     with ThreadPoolExecutor(max_workers=4) as ex:
         for fut in [ex.submit(run_pair, fr, et) for fr, et in jobs]:
             try:
@@ -840,8 +841,11 @@ async def detect_video(
                     discovered[seq] = result
                 else:
                     verdict_map[(seq, et)] = result
-            except Exception:
-                pass  # a failed call just leaves that (frame, event) missing
+            except Exception as exc:
+                failures.append(exc)  # this (frame, event) stays missing
+    if failures and len(failures) == len(jobs):
+        return JSONResponse(
+            status_code=502, content={"error": f"every model call failed: {failures[0]}"})
 
     frames_out = []
     motion_by_seq: dict[int, float | None] = {}

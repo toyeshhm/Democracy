@@ -70,6 +70,13 @@ class ComposioStepTests(unittest.TestCase):
         self.assertEqual(output["action"], "slack_message")
         self.assertEqual(output["result"]["successful"], True)
 
+    def test_a_sheets_step_sends_its_row_and_needs_one(self):
+        config = {"action": "sheets_append", "spreadsheet_id": "s", "values": [["a", "b"]]}
+        self.assertEqual(
+            composio_step._build_arguments("sheets_append", config)["values"], [["a", "b"]])
+        with self.assertRaisesRegex(ValueError, "no row"):
+            composio_step.execute({"action": "sheets_append", "spreadsheet_id": "s"}, {})
+
 
 if __name__ == "__main__":
     unittest.main()

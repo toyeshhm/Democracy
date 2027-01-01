@@ -133,6 +133,7 @@ function CameraCard({ cam, store }: { cam: Camera; store: Store }) {
       </div>
       <CardContent className="flex flex-col gap-3">
         <h3 className="font-semibold">{cam.name}</h3>
+        {cam.error && <p className="break-words text-sm text-destructive">{cam.error}</p>}
         <div className="flex flex-wrap gap-1.5">
           <Badge variant="outline">{cam.zone}</Badge>
           <Badge variant="outline">{SOURCE_LABEL[cam.source]}</Badge>

@@ -4,14 +4,6 @@ import type { Integration } from './types'
 // automation service and overlaid by the Integrations page.
 export const integrationCatalog: Integration[] = [
   {
-    id: 'gdrive',
-    name: 'Google Drive',
-    category: 'storage',
-    status: 'disconnected',
-    description: 'File snapshots and reports to Drive through Composio.',
-    authType: 'oauth',
-  },
-  {
     id: 'gsheets',
     name: 'Google Sheets',
     category: 'storage',

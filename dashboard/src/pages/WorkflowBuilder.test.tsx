@@ -1,4 +1,4 @@
-import { render, screen } from '@testing-library/react'
+import { fireEvent, render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { describe, expect, it, vi } from 'vitest'
 import { WorkflowBuilder } from './WorkflowBuilder'
@@ -59,5 +59,31 @@ describe('WorkflowBuilder', () => {
     expect(workflow.steps.at(-1)).toMatchObject({
       type: 'inventory_adjust', config: { sku: 'front-shelf-item', delta: -2 },
     })
+  })
+
+  it('asks for the row a Google Sheets step adds', async () => {
+    Element.prototype.scrollIntoView ??= () => undefined
+    const saveWorkflow = vi.fn().mockResolvedValue(undefined)
+    const store = {
+      workflows: [], backendOnline: true, saveWorkflow,
+      testWorkflow: vi.fn(), toggleWorkflow: vi.fn(), removeWorkflow: vi.fn(),
+    } as unknown as Store
+    const user = userEvent.setup()
+
+    render(<WorkflowBuilder store={store} />)
+    await user.click(screen.getByRole('button', { name: /new workflow/i }))
+    await user.click(screen.getByRole('button', { name: /start from blank/i }))
+    await user.type(screen.getByPlaceholderText('Workflow name'), 'Spill log')
+    await user.click(screen.getByRole('button', { name: /add step/i }))
+    await user.click(screen.getByRole('button', { name: 'Composio' }))
+    fireEvent.keyDown(screen.getByRole('combobox'), { key: 'Enter' })
+    await user.click(await screen.findByRole('option', { name: 'sheets_append' }))
+    fireEvent.change(screen.getByLabelText(/row, one cell per line/i), {
+      target: { value: '{{event.location}}\nspill, wet floor' },
+    })
+    await user.click(screen.getByRole('button', { name: /create workflow/i }))
+
+    const [workflow] = saveWorkflow.mock.calls[0]
+    expect(workflow.steps.at(-1).config.values).toEqual([['{{event.location}}', 'spill, wet floor']])
   })
 })

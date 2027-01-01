@@ -4,7 +4,7 @@
 
 Checks, in order:
   1. AUTH        can the key read the management API? (list connected accounts)
-  2. TOOLKITS    are the toolkits our workflows use (slack/sheets/drive) linked
+  2. TOOLKITS    are the toolkits our workflows use (slack/sheets) linked
                  with an ACTIVE connected account?
   3. EXECUTE     can the key actually run a tool? (no-auth utility tool)
 
@@ -16,8 +16,7 @@ import os
 import envload  # noqa: F401 — loads automation/.env
 
 NEEDED = {"slack": "SLACK_SEND_MESSAGE",
-          "googlesheets": "GOOGLESHEETS_BATCH_UPDATE",
-          "googledrive": "GOOGLEDRIVE_UPLOAD_FILE"}
+          "googlesheets": "GOOGLESHEETS_BATCH_UPDATE"}
 USER_ID = os.environ.get("COMPOSIO_USER_ID", "default")
 
 

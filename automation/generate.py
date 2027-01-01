@@ -55,7 +55,7 @@ For "all human traffic" set event_type to "foot_traffic" (or "person_count").
 
 Step types and their config:
 - composio -> an API action. config: { "action": "slack_message", "channel": "#alerts", "text": "..." }
-    (also drive_upload / sheets_append).
+    (also sheets_append).
 - condition -> gate the run. config: { "expression": "payload.count > 20" }  (ops: > < >= <= == !=)
     Put a condition FIRST when the user says "if busy/quiet/over/under/more than N".
 - mcp -> call any MCP tool. config: { "server_url": "...", "tool": "...", "arguments": {} }

@@ -26,6 +26,6 @@ actions. Read [PLAN.md](PLAN.md) for the architecture.
 ## Secrets
 
 - `NVIDIA_API_KEY`: hosted vision and workflow-drafting inference.
-- `COMPOSIO_API_KEY`: confirmed Drive, Sheets, and Slack actions.
+- `COMPOSIO_API_KEY`: confirmed Sheets and Slack actions.
 - Dashboard backend URLs are configured with `VITE_AUTOMATION_URL` and
   `VITE_PERCEPTION_URL`.

@@ -43,12 +43,12 @@ def slug(name: str) -> str:
 
 _USERINFO = re.compile(r"(?<=://)\S*@")
 _SECRET_PARAM = re.compile(
-    r"(?i)([?&](?:user(?:name)?|usr|pass(?:word|wd)?|pwd|pw|loginpas|loginuse|token|auth|key)=)[^&\s'\"]*"
+    r"(?i)([?&](?:user(?:name)?|usr|pass(?:word|wd)?|pwd|pw|loginpas|loginuse|token|auth|key)=)[^&\s]*"
 )
 
 # XMeye-style cameras put the login in the path: /user=a_password=b_channel=1
 _PATH_LOGIN = re.compile(
-    r"(?i)(/user=)[^\s'\"]*?(_password=)[^\s'\"]*?(?=_channel=|_stream=|[\s'\"]|$)"
+    r"(?i)(/user=)\S*?(_password=)\S*?(?=_channel=|_stream=|\s|$)"
 )
 
 

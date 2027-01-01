@@ -8,7 +8,7 @@ confidence + per-(workflow, zone) cooldown) starts async runs; the engine
 executes steps sequentially with `{{event.*}}` templating and persists
 per-step status live:
 
-- **composio**: Slack / Drive / Sheets via Composio SDK; fails unless execution is confirmed. See [NOTES.md](NOTES.md).
+- **composio**: Slack / Sheets via Composio SDK; fails unless execution is confirmed. See [NOTES.md](NOTES.md).
 - **condition**: gate on event payload, e.g. `payload.count > 20`.
 - **inventory_adjust**: idempotent persisted stock changes with before/after counts.
 

@@ -71,7 +71,6 @@ class ComposioStatusTests(unittest.TestCase):
         self.assertEqual(status["toolkits"], {
             "slack": False,
             "googlesheets": False,
-            "googledrive": False,
         })
         self.assertIn("execution", status["reason"])
 
@@ -88,7 +87,7 @@ class ComposioStatusTests(unittest.TestCase):
 
     def test_execution_key_and_all_accounts_are_configured(self):
         client = _Client(
-            accounts=[_Account("slack"), _Account("googlesheets"), _Account("googledrive")],
+            accounts=[_Account("slack"), _Account("googlesheets")],
             response={"successful": True},
         )
         with patch.dict(os.environ, {"COMPOSIO_API_KEY": "redacted"}, clear=True), patch.object(

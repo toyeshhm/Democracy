@@ -4,6 +4,7 @@ import threading
 import unittest
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+from unittest.mock import patch
 
 import cv2
 import numpy as np
@@ -68,6 +69,23 @@ class VideoUploadTest(unittest.TestCase):
             body = _clip(self.dir / f"clip{suffix}", fourcc)
             self.assertTrue(server._is_video(body), suffix)
 
+    def test_a_video_whose_model_calls_all_fail_is_an_error(self) -> None:
+        class Broken:
+            def detect(self, image: np.ndarray, event: str) -> None:
+                raise RuntimeError("401 Unauthorized")
+
+            discover = detect
+
+        body = _clip(self.dir / "clip.mp4", "mp4v")
+        with patch.object(server, "_detector", return_value=(Broken(), False)), patch.object(
+            server, "_object_detector_ready", return_value=True
+        ), patch.object(server, "_detect_semantic_objects", return_value=[]):
+            for events in ("", "spill"):
+                res = self.client.post(
+                    "/detect_video", files={"file": ("x.mp4", body)},
+                    data={"zone": "z", "events": events, "fps": "5"}, headers=AUTH)
+                self.assertEqual(res.status_code, 502, res.text)
+
     def test_an_oversized_upload_is_refused(self) -> None:
         old = server._MAX_VIDEO_BYTES, server._MAX_IMAGE_BYTES
         server._MAX_VIDEO_BYTES = server._MAX_IMAGE_BYTES = 1000
@@ -98,6 +116,9 @@ class CameraAddressTest(unittest.TestCase):
         for quote in "'\"":
             hidden = gateway.redact(f"rtsp://admin:hun{quote}ter2@192.168.1.50/s")
             self.assertEqual(hidden, "rtsp://***@192.168.1.50/s")
+            for url in (f"http://192.168.1.50/s?password=pa{quote}ss",
+                        f"rtsp://192.168.1.50/user=a_password=pa{quote}ss_channel=1"):
+                self.assertNotIn("ss", gateway.redact(url).replace("password", ""))
 
     def test_camera_login_and_scan_never_contact_this_machine(self) -> None:
         hits: list[str] = []
@@ -117,10 +138,24 @@ class CameraAddressTest(unittest.TestCase):
         self.addCleanup(httpd.shutdown)
         url = f"http://127.0.0.1:{httpd.server_port}/onvif/device_service"
         self.assertIsNone(onvif._device_info(url))
-        # A camera chooses the address of its own media service.
-        with self.assertRaises(RuntimeError):
-            onvif._CameraTransport().post(url, b"", {})
+        # A camera chooses the address of its own media service. urllib.parse and
+        # requests read a backslash differently, so only the address sent to counts.
+        port = httpd.server_port
+        for address in (url, f"http://127.0.0.1:{port}\\@8.8.8.8/../api/restart"):
+            with self.assertRaises(RuntimeError):
+                onvif._CameraTransport().post(address, b"", {})
         self.assertEqual(hits, [])
+
+    def test_an_odd_camera_reply_never_drops_the_address_check(self) -> None:
+        made: list[object] = []
+
+        def camera(*args: object, transport: object = None) -> None:
+            made.append(transport)
+            raise TypeError("the camera's reply was empty")
+
+        with patch.object(onvif, "ONVIFCamera", camera):
+            self.assertIsNone(onvif._device_info("http://192.168.1.5/onvif/device_service"))
+        self.assertEqual([type(t) for t in made], [onvif._CameraTransport])
 
 
 if __name__ == "__main__":

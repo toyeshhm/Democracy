@@ -4,16 +4,13 @@ import os
 import time
 from datetime import datetime, timezone
 
-_TOOLKITS = ("slack", "googlesheets", "googledrive")
+_TOOLKITS = ("slack", "googlesheets")
 # Dashboard integration ids (and a couple of common spellings) → Composio slug.
 _TOOLKIT_ALIASES = {
     "slack": "slack",
     "gsheets": "googlesheets",
     "googlesheets": "googlesheets",
     "sheets": "googlesheets",
-    "gdrive": "googledrive",
-    "googledrive": "googledrive",
-    "drive": "googledrive",
 }
 _CACHE_TTL_SEC = 60
 _cached: dict | None = None

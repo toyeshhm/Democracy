@@ -34,19 +34,12 @@ except Exception:  # package not installed
 
 try:
     from onvif import ONVIFCamera
-
-    # zeep backs onvif-zeep; a real operation timeout is wired through its
-    # Transport when available. Guarded independently so an odd install still
-    # falls back to the socket-level bound below.
-    try:
-        from zeep.transports import Transport as _ZeepTransport
-    except Exception:
-        _ZeepTransport = None
+    from requests.adapters import HTTPAdapter
+    from zeep.transports import Transport as _ZeepTransport
 
     _ONVIF_OK = True
 except Exception:  # package not installed
     ONVIFCamera = None
-    _ZeepTransport = None
     _ONVIF_OK = False
 
 # Hard bound on every ONVIF SOAP call. A caller-supplied xaddr can point at a
@@ -79,34 +72,28 @@ def _bounded_socket():
         socket.setdefaulttimeout(prev)
 
 
-if _ZeepTransport is not None:
+if _ONVIF_OK:
+
+    class _CheckedAdapter(HTTPAdapter):
+        """Checks the address really being dialled. A camera's own replies choose
+        where later calls go, and URL parsers disagree until one is prepared."""
+
+        def send(self, request, **kwargs):
+            if not _is_safe_camera_host(urlparse(request.url).hostname or ""):
+                raise RuntimeError("camera sent an address that is not permitted")
+            return super().send(request, **kwargs)
 
     class _CameraTransport(_ZeepTransport):
-        """Checks every address: a camera's own replies choose where later calls go."""
-
         def __init__(self) -> None:
             super().__init__(timeout=_ONVIF_TIMEOUT, operation_timeout=_ONVIF_TIMEOUT)
-            self.session.max_redirects = 0  # a redirect would skip the check
-
-        def post(self, address, message, headers):
-            if not _is_safe_camera_host(urlparse(address).hostname or ""):
-                raise RuntimeError("camera sent an address that is not permitted")
-            return super().post(address, message, headers)
+            self.session.max_redirects = 0
+            self.session.trust_env = False  # a proxy would dial for us, unchecked
+            self.session.mount("http://", _CheckedAdapter())
+            self.session.mount("https://", _CheckedAdapter())
 
 
 def _make_camera(host: str, port: int, username: str, password: str):
-    """Build an ONVIFCamera with a zeep Transport that carries a real operation
-    timeout, falling back to the plain constructor if this onvif-zeep version
-    doesn't accept a ``transport=`` kwarg (the socket-level bound still applies).
-    """
-    if _ZeepTransport is not None:
-        try:
-            return ONVIFCamera(
-                host, port, username, password, transport=_CameraTransport()
-            )
-        except TypeError:  # installed version lacks a transport= kwarg
-            pass
-    return ONVIFCamera(host, port, username, password)
+    return ONVIFCamera(host, port, username, password, transport=_CameraTransport())
 
 
 def _xaddr_host_port(xaddr: str) -> tuple[str, int]:

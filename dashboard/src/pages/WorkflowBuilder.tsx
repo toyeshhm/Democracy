@@ -95,7 +95,7 @@ const STEP_META = Object.fromEntries(STEP_TYPES.map((s) => [s.id, s])) as Record
   { id: StepType; label: string; icon: StepIcon }
 >
 
-const COMPOSIO_ACTIONS = ['slack_message', 'drive_upload', 'sheets_append']
+const COMPOSIO_ACTIONS = ['slack_message', 'sheets_append']
 
 const TEMPLATE_VARS =
   '{{event.event_type}} {{event.location}} {{event.confidence}} ' +
@@ -1152,6 +1152,7 @@ function StepConfig({
 
   if (step.type === 'composio') {
     const action = cfg.action ?? 'slack_message'
+    const rows = (step.config.values ?? []) as string[][]
     return (
       <div className="flex flex-col gap-4">
         <Field label="Action">
@@ -1188,24 +1189,6 @@ function StepConfig({
             </div>
           </>
         )}
-        {action === 'drive_upload' && (
-          <>
-            <Field label="File">
-              <Input
-                value={cfg.file ?? ''}
-                onChange={(e) => onConfig('file', e.target.value)}
-                placeholder="https://example.com/report.pdf"
-              />
-            </Field>
-            <Field label="Folder">
-              <Input
-                value={cfg.folder ?? ''}
-                onChange={(e) => onConfig('folder', e.target.value)}
-                placeholder="incidents/"
-              />
-            </Field>
-          </>
-        )}
         {action === 'sheets_append' && (
           <>
             <Field label="Spreadsheet ID">
@@ -1222,6 +1205,16 @@ function StepConfig({
                 placeholder="Sheet1"
               />
             </Field>
+            <div className="flex flex-col gap-2">
+              <Label htmlFor="sheet-row">Row, one cell per line</Label>
+              <Textarea
+                id="sheet-row"
+                value={(rows[0] ?? []).join('\n')}
+                onChange={(e) => onConfig('values', [e.target.value.split('\n'), ...rows.slice(1)])}
+                placeholder={'{{event.timestamp}}\n{{event.location}}\n{{event.event_type}}'}
+              />
+              <TemplateHint />
+            </div>
           </>
         )}
       </div>

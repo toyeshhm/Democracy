@@ -10,7 +10,6 @@ Set `COMPOSIO_API_KEY` and link the destination accounts used by workflows.
 Supported built-in actions are:
 
 - `slack_message`
-- `drive_upload`
 - `sheets_append`
 
 Use `GET /status` to inspect `execution_ready`, toolkit linkage, and the reason

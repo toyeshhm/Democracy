@@ -1,4 +1,4 @@
-"""Composio step — API-shaped actions (Drive, Sheets, Slack).
+"""Composio step — API-shaped actions (Sheets, Slack).
 
 With COMPOSIO_API_KEY set (and `pip install composio`), executes the real
 action via Composio's SDK. It fails closed when credentials, execution rights,
@@ -9,10 +9,9 @@ Setup (full walkthrough in automation/NOTES.md):
   pip install composio
   composio login                                   # or set COMPOSIO_API_KEY
   composio connected-accounts link slack           # once per toolkit
-  composio connected-accounts link googledrive
   composio connected-accounts link googlesheets
 
-config: { "action": "slack_message" | "drive_upload" | "sheets_append",
+config: { "action": "slack_message" | "sheets_append",
           ...action params (templated) }
 """
 
@@ -22,7 +21,6 @@ import os
 # check the current name with:  composio tools info <slug-guess>
 _SLUGS = {
     "slack_message": "SLACK_SEND_MESSAGE",
-    "drive_upload": "GOOGLEDRIVE_UPLOAD_FILE",
     "sheets_append": "GOOGLESHEETS_BATCH_UPDATE",
 }
 
@@ -88,15 +86,9 @@ def _degradable_reason(err: str) -> str | None:
 def _build_arguments(action: str, config: dict) -> dict:
     if action == "slack_message":
         return {"channel": config["channel"], "text": config["text"]}
-    if action == "drive_upload":
-        # file: local path (from perception's snapshots) or URL.
-        # Param names per GOOGLEDRIVE_UPLOAD_FILE schema; verify with
-        # `composio tools info GOOGLEDRIVE_UPLOAD_FILE` after linking.
-        return {
-            "file_to_upload": config["file"],
-            "folder_to_upload_to": config.get("folder", ""),
-        }
     if action == "sheets_append":
+        if not config.get("values"):
+            raise ValueError("the Google Sheets step has no row to add")
         return {
             "spreadsheet_id": config["spreadsheet_id"],
             "sheet_name": config.get("sheet_name", "Sheet1"),

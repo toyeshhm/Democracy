@@ -125,7 +125,7 @@ export interface BackendStatus {
     configured: boolean
     key_present: boolean
     execution_ready: boolean
-    toolkits: { slack: boolean; googlesheets: boolean; googledrive: boolean }
+    toolkits: { slack: boolean; googlesheets: boolean }
     reason: string | null
     checked_at: string
   }
@@ -148,7 +148,7 @@ export const api = {
   health: () => req<{ ok: boolean }>('/health'),
   status: (refresh = false) => req<BackendStatus>(`/status${refresh ? '?refresh=1' : ''}`),
 
-  // Start a Composio OAuth link for a toolkit (slack | googlesheets | googledrive | any slug).
+  // Start a Composio OAuth link for a toolkit (slack | googlesheets | any slug).
   // Returns the URL the user opens to authorize; the account then shows in /status.
   connectComposio: (toolkit: string) =>
     req<{ toolkit: string; user_id: string; redirect_url: string; connection_id: string | null }>(

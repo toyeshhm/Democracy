@@ -15,7 +15,6 @@ const SEEN = [
 const STEPS = [
   { name: 'Slack', does: 'Post a message to a channel.' },
   { name: 'Google Sheets', does: 'Add a row.' },
-  { name: 'Google Drive', does: 'Save a file.' },
   { name: 'Inventory', does: 'Change a stock count.' },
   { name: 'MCP', does: 'Call any tool on a server you connect.' },
   { name: 'Condition', does: 'Stop here unless something is true.' },
@@ -146,7 +145,7 @@ export function Landing({ onOpen }: { onOpen: () => void }) {
         <section className="run" id="run">
           <h2>Run it on your machine.</h2>
           <div>
-            <p>You need Docker and an NVIDIA API key. Add a Composio key to automation/.env for Slack, Sheets and Drive.</p>
+            <p>You need Docker and an NVIDIA API key. Add a Composio key to automation/.env for Slack and Sheets.</p>
             <pre><code>{`git clone ${SOURCE}.git
 cd Democracy
 cp .env.example .env                         # set API_TOKEN

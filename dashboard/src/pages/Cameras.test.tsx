@@ -33,6 +33,17 @@ describe('Cameras', () => {
     expect(screen.getByText('Discover events')).toBeInTheDocument()
   })
 
+  it('says why a camera is not working', () => {
+    render(<Cameras store={store({
+      cameras: [{
+        id: 'cam-1', name: 'Front shelf', zone: 'front_shelf', source: 'rtsp', status: 'live',
+        fps: 1, detects: [], eventsToday: 0, error: 'discover failed: 401 Unauthorized',
+      }],
+    })} />)
+
+    expect(screen.getByText('discover failed: 401 Unauthorized')).toBeInTheDocument()
+  })
+
   it('offers application-window capture without seeding an app name', () => {
     render(<Cameras store={store()} />)
     fireEvent.click(screen.getByRole('button', { name: /connect camera/i }))

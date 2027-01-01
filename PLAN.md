@@ -35,7 +35,7 @@ Supported step types are deliberately explicit:
 
 - `condition`: stop or continue based on event payload values.
 - `inventory_adjust`: idempotently change persisted inventory.
-- `composio`: execute confirmed Slack, Google Drive, or Google Sheets actions.
+- `composio`: execute confirmed Slack or Google Sheets actions.
 - `mcp`: call a configured MCP server and tool.
 
 Computer-use agents and agent harnesses are not part of Democracy. External

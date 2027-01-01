@@ -20,7 +20,6 @@ import type { ComponentType } from 'react'
 import {
   Plus,
   Check,
-  Folder,
   Sheet,
   MessageSquare,
   Link2,
@@ -28,21 +27,16 @@ import {
   Loader2,
 } from 'lucide-react'
 
-// Dashboard integration id → Composio toolkit slug. Only these three link via
+// Dashboard integration id → Composio toolkit slug. Only these two link via
 // Composio OAuth from the UI; other env-managed cards are .env keys.
-const COMPOSIO_TOOLKIT: Record<string, 'slack' | 'googlesheets' | 'googledrive'> = {
+const COMPOSIO_TOOLKIT: Record<string, 'slack' | 'googlesheets'> = {
   slack: 'slack',
   gsheets: 'googlesheets',
-  gdrive: 'googledrive',
 }
 
 // Integrations whose real state lives in automation/.env — when the backend
 // is reachable we show its truth and disable the local connect/disconnect.
 const ENV_MANAGED: Record<string, (s: BackendStatus) => { connected: boolean; label?: string }> = {
-  gdrive: (s) => ({
-    connected: s.composio.execution_ready && s.composio.toolkits.googledrive,
-    label: s.composio.execution_ready && s.composio.toolkits.googledrive ? 'execution ready' : undefined,
-  }),
   gsheets: (s) => ({
     connected: s.composio.execution_ready && s.composio.toolkits.googlesheets,
     label: s.composio.execution_ready && s.composio.toolkits.googlesheets ? 'execution ready' : undefined,
@@ -54,7 +48,6 @@ const ENV_MANAGED: Record<string, (s: BackendStatus) => { connected: boolean; la
 }
 
 const ENV_HINT: Record<string, string> = {
-  gdrive: 'Requires an execution-enabled Composio key and linked Google Drive account',
   gsheets: 'Requires an execution-enabled Composio key and linked Google Sheets account',
   slack: 'Requires an execution-enabled Composio key and linked Slack account',
 }
@@ -62,7 +55,6 @@ const ENV_HINT: Record<string, string> = {
 type LogoIcon = ComponentType<{ className?: string; size?: number | string }>
 
 const LOGO: Record<string, LogoIcon> = {
-  gdrive: Folder,
   gsheets: Sheet,
   slack: MessageSquare,
   webhook: Link2,
@@ -154,7 +146,7 @@ export function Integrations({ store }: { store: Store }) {
         </div>
         <Badge variant="outline" className="gap-1.5">
           <StatusDot status={status ? 'live' : 'offline'} />
-          {status ? 'live status from backend' : 'backend unavailable'}
+          {status ? 'status from the backend' : 'backend unavailable'}
         </Badge>
         <Button onClick={() => setBrowsing(true)} className="gap-1.5">
           <Plus className="size-4" /> Add integration
