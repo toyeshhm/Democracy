@@ -43,7 +43,12 @@ def slug(name: str) -> str:
 
 _USERINFO = re.compile(r"(?<=://)[^\s'\"]*@")
 _SECRET_PARAM = re.compile(
-    r"(?i)([?&](?:user(?:name)?|usr|pass(?:word|wd)?|pwd|token|auth|key)=)[^&\s'\"]*"
+    r"(?i)([?&](?:user(?:name)?|usr|pass(?:word|wd)?|pwd|pw|loginpas|loginuse|token|auth|key)=)[^&\s'\"]*"
+)
+
+# XMeye-style cameras put the login in the path: /user=a_password=b_channel=1
+_PATH_LOGIN = re.compile(
+    r"(?i)(/user=)[^\s'\"]*?(_password=)[^\s'\"]*?(?=_channel=|_stream=|[\s'\"]|$)"
 )
 
 
@@ -53,7 +58,8 @@ def redact(text: str) -> str:
     Deliberately greedy up to the last "@", so a password holding an unencoded
     "/" or "@" cannot leak part of itself.
     """
-    return _SECRET_PARAM.sub(r"\1***", _USERINFO.sub("***@", text))
+    text = _PATH_LOGIN.sub(r"\1***\2***", _USERINFO.sub("***@", text))
+    return _SECRET_PARAM.sub(r"\1***", text)
 
 
 def available() -> bool:

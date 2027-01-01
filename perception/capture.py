@@ -16,13 +16,6 @@ backoff; a finite file that hits EOF stops gracefully instead of looping.
 """
 from __future__ import annotations
 
-import os
-
-# OpenCV reads this when it builds the FFMPEG capture backend, so forcing TCP
-# for RTSP (more robust than the default UDP) just needs the env var set before
-# the VideoCapture is opened. Don't clobber an operator-provided value.
-os.environ.setdefault("OPENCV_FFMPEG_CAPTURE_OPTIONS", "rtsp_transport;tcp")
-
 import threading
 import time
 import uuid
@@ -211,8 +204,6 @@ class CameraWorker:
             self.state.set(status=status, error=error)
 
     def _open(self):
-        # Re-assert TCP transport per open in case the process env changed.
-        os.environ["OPENCV_FFMPEG_CAPTURE_OPTIONS"] = "rtsp_transport;tcp"
         cap, resolved = open_source(self.state.source)
         # Bound the open/read waits where the build supports it, so a dead RTSP
         # host can't wedge the reader forever. Attributes are guarded because

@@ -11,6 +11,8 @@ from datetime import datetime, timezone
 
 import cv2
 
+from .gateway import redact
+
 
 @dataclass
 class Frame:
@@ -114,6 +116,12 @@ def open_source(source: str):
     if screen_region is not None:
         return _ScreenCapture(screen_region), None
     resolved = resolve_source(source)
+    if isinstance(resolved, str) and not _is_file(resolved):
+        # A redirect would reach hosts source_policy never checked.
+        # shortcut: FFmpeg follows RTSP redirects regardless; DNS can also rebind.
+        os.environ["OPENCV_FFMPEG_CAPTURE_OPTIONS"] = "rtsp_transport;tcp|max_redirects;0"
+        # Other backends print the URL, password included, when the open fails.
+        return cv2.VideoCapture(resolved, cv2.CAP_FFMPEG), resolved
     return cv2.VideoCapture(resolved), resolved
 
 
@@ -266,7 +274,7 @@ def sample_frames(
     """
     cap, resolved = open_source(source)
     if not cap.isOpened():
-        raise RuntimeError(f"Could not open video source: {source!r}")
+        raise RuntimeError(f"Could not open video source: {redact(source)!r}")
 
     if save:
         os.makedirs(snapshot_dir, exist_ok=True)

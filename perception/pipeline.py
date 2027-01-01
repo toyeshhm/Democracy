@@ -21,6 +21,7 @@ from . import grounding as grounding_mod
 from . import sampler as sampler_mod
 from . import vlm as vlm_mod
 from .detector_factory import DetectorProvider
+from .gateway import redact
 from shared.event_normalization import is_never_supported, is_supported_finding
 
 
@@ -97,7 +98,7 @@ def run(cfg, args, detector_provider: DetectorProvider | None = None) -> int:
     if getattr(grounder, "enabled", False) and not args.mock:
         ground_line = f" +object-detector({object_provider_name})"
     print(
-        f"perception: source={args.source} zone={args.zone} fps={args.fps} "
+        f"perception: source={redact(args.source)} zone={args.zone} fps={args.fps} "
         f"mode={mode} {model_line}{ground_line}\n            {sink}",
         file=sys.stderr,
     )
