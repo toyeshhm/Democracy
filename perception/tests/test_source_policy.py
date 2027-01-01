@@ -1,11 +1,14 @@
+import http.server
 import json
 import os
 import tempfile
+import threading
 import unittest
 
 from fastapi.testclient import TestClient
 
 from perception import gateway, onvif, server
+from perception.source_policy import source_error
 
 AUTH = {"Authorization": "Bearer test-token-sources"}
 
@@ -44,6 +47,8 @@ class SourcePolicyTest(_Api):
             "http://127.0.0.1:8000/x", "rtsp://localhost/s", "rtsp://[::1]/s",
             "http://[::ffff:127.0.0.1]/s", "http://169.254.169.254/latest/meta-data",
             "rtsp://user:pw@127.0.0.1:554/s", "rtsp://192.168.1.5\\@127.0.0.1/s",
+            "http://[fd00:ec2::254]/latest/meta-data", "http://100.100.100.200/latest/meta-data",
+            "http://[::ffff:100.100.100.200]/s",
         ):
             for use_gateway in (None, True):
                 res = self._create(source, use_gateway=use_gateway)
@@ -53,7 +58,10 @@ class SourcePolicyTest(_Api):
         self.assertEqual(self.client.get("/cameras", headers=AUTH).json(), [])
 
     def test_lan_cameras_and_device_indexes_are_allowed(self) -> None:
-        for source in ("rtsp://192.168.1.50:554/s", "http://10.0.0.7/video", "0", "webcam"):
+        # Device numbers are only checked, not created: that would open the real webcam.
+        for source in ("0", "webcam"):
+            self.assertIsNone(source_error(source))
+        for source in ("rtsp://192.168.1.50:554/s", "http://10.0.0.7/video"):
             res = self._create(source)
             self.assertEqual(res.status_code, 201, f"{source}: {res.text}")
             server._cameras.shutdown()
@@ -65,13 +73,62 @@ class SourcePolicyTest(_Api):
         self.assertEqual(self._create("http://127.0.0.1/x").status_code, 422)
 
     def test_caller_cannot_choose_where_events_go(self) -> None:
-        cam = self._create("0", automation_url="http://127.0.0.1:9").json()
+        cam = self._create("rtsp://192.168.1.50/s", automation_url="http://127.0.0.1:9").json()
         worker = server._cameras._get(cam["id"])
         assert worker is not None
         self.assertEqual(worker.automation_url, server._cfg.automation_url)
 
 
+class GatewayRoutingTest(_Api):
+    def test_only_rtsp_is_handed_to_the_gateway(self) -> None:
+        # go2rtc follows HTTP redirects, which would skip the address check.
+        registered: list[str] = []
+
+        class Gateway(http.server.BaseHTTPRequestHandler):
+            def do_GET(self) -> None:
+                self.send_response(200)
+                self.end_headers()
+
+            def do_PUT(self) -> None:
+                registered.append(self.path)
+                self.do_GET()
+
+            def do_DELETE(self) -> None:
+                self.do_GET()
+
+            def log_message(self, format: str, *args: object) -> None:
+                pass
+
+        fake = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Gateway)
+        threading.Thread(target=fake.serve_forever, daemon=True).start()
+        self.addCleanup(fake.server_close)
+        self.addCleanup(fake.shutdown)
+        os.environ["GO2RTC_URL"] = f"http://127.0.0.1:{fake.server_port}"
+
+        http_cam = self._create("http://10.0.0.7/video", use_gateway=True).json()
+        self.assertIsNone(http_cam["gateway_stream"])
+        self.assertEqual(registered, [])
+        rtsp_cam = self._create("rtsp://192.168.1.50/s", use_gateway=True).json()
+        self.assertIsNotNone(rtsp_cam["gateway_stream"])
+        self.assertEqual(len(registered), 1)
+
+
 class RedactionTest(_Api):
+    def test_vendor_credential_forms_are_hidden(self) -> None:
+        for url in (
+            "rtsp://h:554/user=admin_password=hun_ter2_channel=1_stream=0.sdp",
+            "rtsp://h:554/user=admin_password=hunter2",
+            "rtsp://h/x?pw=hunter2",
+            "rtsp://h/x?loginuse=hunter2&loginpas=hunter2",
+        ):
+            hidden = gateway.redact(url)
+            self.assertNotIn("ter2", hidden, url)
+            self.assertNotIn("admin", hidden, url)
+        self.assertEqual(
+            gateway.redact("rtsp://h/user=admin_password=abc_channel=1"),
+            "rtsp://h/user=***_password=***_channel=1",
+        )
+
     def test_camera_passwords_never_come_back(self) -> None:
         for source in (
             "rtsp://admin:hunter2@192.168.1.50:554/s",

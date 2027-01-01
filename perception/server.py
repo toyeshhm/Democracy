@@ -914,13 +914,8 @@ class CameraCreate(BaseModel):
     # Tri-state routing control:
     #   True  → always front the source with go2rtc (falls back if it's down),
     #   False → never (direct sampling, the legacy path),
-    #   None  → auto: route network URLs through go2rtc when it's reachable.
+    #   None  → auto: route rtsp URLs through go2rtc when it's reachable.
     use_gateway: bool | None = None
-
-
-def _is_network_source(source: str) -> bool:
-    """A source the sampler reaches over the network (vs a local webcam/file)."""
-    return source.lower().startswith(("rtsp://", "http://", "https://", "onvif://"))
 
 
 def _require_allowed_source(source: str) -> None:
@@ -943,9 +938,9 @@ def create_camera(body: CameraCreate):
         if not source:
             raise HTTPException(422, detail="camera handle expired; resolve it again")
     _require_allowed_source(source)
-    # go2rtc also runs `exec:` and `ffmpeg:` sources, so only network URLs that
-    # passed the check above are ever handed to it.
-    should_route = body.use_gateway is not False and _is_network_source(source)
+    # go2rtc also runs `exec:` and `ffmpeg:` sources, and follows HTTP redirects
+    # past the check above, so only an rtsp:// URL that passed it is handed over.
+    should_route = body.use_gateway is not False and source.lower().startswith("rtsp://")
 
     sample_source = source
     origin = None

@@ -103,6 +103,12 @@ def _xaddr_host_port(xaddr: str) -> tuple[str, int]:
     return host, port
 
 
+# Cloud metadata services that sit outside the link-local range.
+_METADATA_ADDRESSES = frozenset(
+    {ipaddress.ip_address("fd00:ec2::254"), ipaddress.ip_address("100.100.100.200")}
+)
+
+
 def _is_safe_camera_host(host: str) -> bool:
     """True if `host` resolves to an address a LAN camera could plausibly sit
     at. Ordinary private ranges (192.168.x, 10.x, 172.16-31.x) are ALLOWED —
@@ -121,8 +127,10 @@ def _is_safe_camera_host(host: str) -> bool:
         return False
     for family, _type, _proto, _canon, sockaddr in infos:
         ip = ipaddress.ip_address(sockaddr[0])
+        mapped = ip.ipv4_mapped if isinstance(ip, ipaddress.IPv6Address) else None
         if (
-            ip.is_loopback
+            (mapped or ip) in _METADATA_ADDRESSES
+            or ip.is_loopback
             or ip.is_link_local
             or ip.is_unspecified
             or ip.is_multicast

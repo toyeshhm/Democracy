@@ -196,7 +196,10 @@ access control, so add that before exposing a deployment to other people.
 Over the API, camera sources are limited to device indexes and `rtsp`/`http(s)`
 URLs that are not loopback, link-local or cloud metadata addresses. Set
 `ALLOW_LOCAL_SOURCES=1` in `perception/.env` to allow files, screen and window
-capture too.
+capture too. HTTP redirects are not followed, and only `rtsp` sources go through
+go2rtc. The check covers the address you enter: an RTSP redirect, an HLS
+playlist that points elsewhere, or a DNS name that changes its answer can still
+reach other hosts, so add only cameras you trust.
 
 See [perception/OPTIONAL_VISION_BACKENDS.md](perception/OPTIONAL_VISION_BACKENDS.md)
 for isolated dependency lanes, reproducible detector benchmarks, and promotion
