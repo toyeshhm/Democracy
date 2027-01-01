@@ -1138,7 +1138,7 @@ def main():
     import uvicorn
 
     port = int(os.getenv("PERCEPTION_PORT", "8008"))
-    uvicorn.run(app, host="0.0.0.0", port=port)
+    uvicorn.run(app, host="127.0.0.1", port=port)
 
 
 if __name__ == "__main__":

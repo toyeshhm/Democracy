@@ -6,13 +6,13 @@
 # REST API), so this file is optional — use it for cameras you want pinned.
 
 api:
-  listen: ":1984"     # REST API (GO2RTC_URL) — the dashboard/perception register here
+  listen: "127.0.0.1:1984"     # REST API (GO2RTC_URL) — the dashboard/perception register here
 
 rtsp:
-  listen: ":8554"     # normalized RTSP out (GO2RTC_RTSP) — the sampler reads here
+  listen: "127.0.0.1:8554"     # normalized RTSP out (GO2RTC_RTSP) — the sampler reads here
 
 webrtc:
-  listen: ":8555"     # optional: sub-second preview in the browser
+  listen: "127.0.0.1:8555"     # optional: sub-second preview in the browser
 
 streams:
   # --- ONVIF / RTSP tier (Hikvision, Dahua, Amcrest, Reolink, NVR kits) ---

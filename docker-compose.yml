@@ -10,7 +10,7 @@ services:
       AUTOMATION_DB: /data/automation.db
       API_TOKEN: ${API_TOKEN:-}
       CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost:5173}
-    ports: ["8000:8000"]
+    ports: ["127.0.0.1:8000:8000"]
     volumes: ["automation-data:/data"]
     restart: unless-stopped
     healthcheck:
@@ -31,7 +31,7 @@ services:
       SNAPSHOT_BASE_URL: http://localhost:8008
       API_TOKEN: ${API_TOKEN:-}
       CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost:5173}
-    ports: ["8008:8008"]
+    ports: ["127.0.0.1:8008:8008"]
     volumes: ["perception-snapshots:/app/perception/snapshots"]
     depends_on:
       automation: {condition: service_healthy}
@@ -46,7 +46,7 @@ services:
     build:
       context: .
       dockerfile: dashboard/Dockerfile
-    ports: ["5173:80"]
+    ports: ["127.0.0.1:5173:80"]
     depends_on:
       automation: {condition: service_healthy}
       perception: {condition: service_healthy}
