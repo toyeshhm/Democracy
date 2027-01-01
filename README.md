@@ -6,6 +6,8 @@
 
 Point Democracy at the cameras you already have. When one sees a problem, it runs the steps you set: post to Slack, add a row to a sheet, change a stock count, or call an MCP tool.
 
+**[See it at democracy-dashboard-sooty.vercel.app](https://democracy-dashboard-sooty.vercel.app)**, or go straight to a [recorded run](https://democracy-dashboard-sooty.vercel.app/demo).
+
 Most security cameras record everything and do nothing about it. Someone has to be watching when the jar breaks, then write it up by hand. Democracy does the watching and the writing up, and keeps a log of what it did and what failed.
 
 It is not a safety system. It can miss things and get them wrong, and it does not detect falls.
