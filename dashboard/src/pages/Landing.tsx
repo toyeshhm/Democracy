@@ -1,162 +1,168 @@
-import {
-  ArrowRight,
-  Box,
-  BrainCircuit,
-  Camera,
-  Check,
-  ChevronRight,
-  CircleDot,
-  Eye,
-  ScanLine,
-  ShieldCheck,
-  Workflow,
-} from 'lucide-react'
+import { useEffect, useRef } from 'react'
+import { playFilm } from '../landing/film'
+import '../landing/landing.css'
+
+const SOURCE = 'https://github.com/toyeshhm/Democracy'
+
+const SEEN = [
+  { name: 'spill', where: 'aisle_4' },
+  { name: 'blocked_exit', where: 'loading_dock' },
+  { name: 'missing_ppe', where: 'warehouse' },
+  { name: 'overcrowding', where: 'lobby' },
+  { name: 'empty_shelf', where: 'produce' },
+]
+
+const STEPS = [
+  { name: 'Slack', does: 'Post a message to a channel.' },
+  { name: 'Google Sheets', does: 'Add a row.' },
+  { name: 'Google Drive', does: 'Save a file.' },
+  { name: 'Inventory', does: 'Change a stock count.' },
+  { name: 'MCP', does: 'Call any tool on a server you connect.' },
+  { name: 'Condition', does: 'Stop here unless something is true.' },
+]
+
+const RECEIPT = [
+  { time: '14:02:11', what: 'spill, aisle_4', result: '0.95' },
+  { time: '14:02:12', what: 'Inventory: jam −1', result: 'DONE' },
+  { time: '14:02:13', what: 'Sheets: add row', result: 'DONE' },
+  { time: '14:02:14', what: 'Slack: #floor', result: 'FAILED' },
+]
 
 export function Landing({ onOpen }: { onOpen: () => void }) {
+  const film = useRef<HTMLElement>(null)
+  useEffect(() => (film.current ? playFilm(film.current) : undefined), [])
+
   return (
-    <div className="marketing-shell">
-      <nav className="marketing-nav" aria-label="Main navigation">
-        <a href="#top" className="brand-lockup" aria-label="Democracy home">
-          <span className="brand-mark"><ScanLine aria-hidden="true" /></span>
-          <span>Democracy</span>
-        </a>
-        <div className="marketing-nav-links">
-          <a href="#system">System</a>
-          <a href="#principles">Principles</a>
-          <a href="#architecture">Architecture</a>
-        </div>
-        <div className="marketing-nav-actions">
-          <button className="nav-sign-in" onClick={onOpen}>Sign in</button>
-          <button className="signal-button signal-button-small" onClick={onOpen}>
-            Open console <ArrowRight aria-hidden="true" />
-          </button>
-        </div>
-      </nav>
-
-      <main id="top">
-        <section className="hero-section">
-          <div className="hero-copy">
-            <div className="signal-kicker">
-              <span className="signal-pulse" /> Accountable computer vision
+    <div className="landing" id="top">
+      <a className="landing-skip" href="#sees">Skip the film</a>
+      <section className="film" ref={film} aria-label="What Democracy does, shown on a model shop">
+        <div className="film-stage">
+          <canvas className="film-canvas" aria-hidden="true" />
+          <header className="film-nav">
+            <a className="film-name" href="#top">Democracy</a>
+            <nav aria-label="Main">
+              <a href="#sees">How it works</a>
+              <a href={SOURCE}>Source</a>
+              <button type="button" onClick={onOpen}>Sign in</button>
+            </nav>
+          </header>
+          <div className="film-hero">
+            <h1>Give every camera a job.</h1>
+            <p>Point Democracy at the cameras you already have. When one sees a problem, it runs the steps you set.</p>
+            <div className="film-act">
+              <a className="btn" href="/demo">Watch a recorded run</a>
+              <a href="#run">Run it yourself</a>
             </div>
-            <h1>See what changed.<br /><em>Know why it matters.</em></h1>
-            <p className="hero-lede">
-              Democracy turns live video into clear, reviewable events—then connects
-              those events to the workflows your team already trusts.
+          </div>
+          <ol className="film-says">
+            <li data-from="62" data-to="87"><h2>A jar goes over.</h2><p>Aisle 4. Nobody is near it.</p></li>
+            <li data-from="88" data-to="105"><h2>Camera 2 sees it.</h2><p>Democracy reads the picture, names what happened and marks where.</p></li>
+            <li data-from="106" data-to="121"><h2>Your steps run.</h2><p>A Slack message to the floor team, then a row in the incident sheet. You picked both.</p></li>
+            <li data-from="122" data-to="140"><h2>Someone is on it.</h2><p>Each step lands in the run log, whether it worked or not.</p></li>
+          </ol>
+          <figure className="feed" data-from="82" data-to="139">
+            <canvas width="720" height="480" aria-hidden="true" />
+            <svg viewBox="0 0 720 480" aria-hidden="true"><path pathLength="1" d="M262 224H536V384H262Z" /></svg>
+            <b>spill 0.95</b>
+            <figcaption><span>CAM 2</span><span>example run</span></figcaption>
+          </figure>
+          <p className="pin" data-at="spill" data-from="92" data-to="123"><b>Spill, aisle 4</b></p>
+          <p className="pin" data-at="phone" data-from="110" data-to="127"><b>Floor team told</b><br />Slack and Sheets</p>
+          <div className="film-end" data-from="146" data-to="200">
+            <h2>Now give yours one.</h2>
+            <div className="film-act">
+              <a className="btn" href="/demo">Watch a recorded run</a>
+              <a href="#run">Run it yourself</a>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <main>
+        <section className="sees" id="sees">
+          <h2>It isn&rsquo;t working from a list.</h2>
+          <p>
+            A vision model looks at frames from your camera and names the problem in its own words. An object detector
+            running beside it checks that the things it mentions are really there.
+          </p>
+          <ul className="shelf" aria-label="Examples of what it can name">
+            {SEEN.map(({ name, where }) => (
+              <li key={name}><b>{name}</b><span>{where}</span></li>
+            ))}
+          </ul>
+        </section>
+
+        <section className="steps">
+          <div>
+            <h2>You decide what happens next.</h2>
+            <p>
+              Pick the trigger: what was seen, where, how sure, and how long to wait before acting again. Then line up
+              the steps. Drag them together, or describe what you want and edit the draft.
             </p>
-            <div className="hero-actions">
-              <button className="signal-button" onClick={onOpen}>
-                Enter the workspace <ArrowRight aria-hidden="true" />
-              </button>
-              <a className="text-link" href="#system">
-                Explore the system <ChevronRight aria-hidden="true" />
-              </a>
-            </div>
-            <div className="trust-line" aria-label="System capabilities">
-              <span><Check /> Local object grounding</span>
-              <span><Check /> Traceable events</span>
-              <span><Check /> Human control</span>
-            </div>
           </div>
+          <ol>
+            {STEPS.map(({ name, does }) => (
+              <li key={name}><h3>{name}</h3><p>{does}</p></li>
+            ))}
+          </ol>
+        </section>
 
-          <div className="aperture-wrap" aria-label="Illustrative detection interface preview">
-            <div className="aperture-meta">
-              <span>Interface preview</span>
-              <span className="aperture-live"><i /> Analysis active</span>
-            </div>
-            <div className="evidence-aperture">
-              <div className="aperture-grid" />
-              <div className="camera-noise" />
-              <div className="aperture-coordinate aperture-coordinate-top">CAM 01 / ENTRY</div>
-              <div className="aperture-coordinate aperture-coordinate-bottom">21:04:18.294</div>
-              <div className="subject-silhouette">
-                <span className="subject-head" />
-                <span className="subject-body" />
-              </div>
-              <div className="detection-box detection-person">
-                <span className="detection-label">PERSON <b>98</b></span>
-              </div>
-              <div className="detection-box detection-hand">
-                <span className="detection-label">HAND · MOVING</span>
-              </div>
-              <div className="motion-path" />
-              <div className="focus-reticle"><CircleDot /></div>
-            </div>
-            <div className="aperture-readout">
-              <span><i className="readout-dot blue" /> Objects grounded locally</span>
-              <span><i className="readout-dot white" /> Semantic review ready</span>
-              <small>Illustrative interface</small>
-            </div>
+        <section className="log">
+          <div className="receipt">
+            <p className="receipt-head">RUN LOG<br />example, not a real run</p>
+            <ul>
+              {RECEIPT.map(({ time, what, result }) => (
+                <li key={time} className={result === 'FAILED' ? 'failed' : undefined}>
+                  <span>{time}</span><span>{what}</span><b>{result}</b>
+                </li>
+              ))}
+            </ul>
+            <p className="receipt-foot">Slack said: channel_not_found<br />2 of 3 steps done</p>
+          </div>
+          <div>
+            <h2>When a step fails, it says so.</h2>
+            <p>
+              A step counts as done only after the other service confirms it. If Slack refuses the message, the run
+              log shows the refusal.
+            </p>
           </div>
         </section>
 
-        <section className="system-section" id="system">
-          <div className="section-heading">
-            <span className="section-index">SYSTEM / 01</span>
-            <h2>From pixels to proof.</h2>
-            <p>One continuous chain of evidence, from the camera frame to the action taken.</p>
-          </div>
-          <div className="system-flow">
-            <article>
-              <div className="flow-icon"><Camera /></div>
-              <span className="flow-step">Observe</span>
-              <h3>Live sources, not static demos.</h3>
-              <p>Connect a local camera, stream, or recording and inspect every visible detection.</p>
-            </article>
-            <div className="flow-connector"><ArrowRight /></div>
-            <article>
-              <div className="flow-icon"><Eye /></div>
-              <span className="flow-step">Understand</span>
-              <h3>Track the object and the change.</h3>
-              <p>Ground people, hands, and objects with stable boxes, motion trails, and confidence.</p>
-            </article>
-            <div className="flow-connector"><ArrowRight /></div>
-            <article>
-              <div className="flow-icon"><Workflow /></div>
-              <span className="flow-step">Act</span>
-              <h3>Route verified events.</h3>
-              <p>Trigger workflows only when the model’s output clears the rules you define.</p>
-            </article>
-          </div>
+        <section className="where">
+          <h2>Where your video goes</h2>
+          <dl>
+            <div><dt>Stays with you</dt><dd>The camera stream, the object detector, the event log and your workflows.</dd></div>
+            <div><dt>Sent to NVIDIA</dt><dd>Sampled still frames, for the vision model. Host the model yourself and those stay with you too.</dd></div>
+            <div><dt>Not a safety system</dt><dd>It can miss things and get them wrong. It does not detect falls. Keep the alarms and people you have.</dd></div>
+          </dl>
         </section>
 
-        <section className="principles-section" id="principles">
-          <div className="principles-statement">
-            <span className="section-index">PRINCIPLES / 02</span>
-            <h2>Intelligence should be visible,<br />contestable, and under your control.</h2>
-          </div>
-          <div className="principle-grid">
-            <article><ShieldCheck /><h3>Fail closed</h3><p>No quiet fallbacks that pretend an integration or model succeeded.</p></article>
-            <article><Box /><h3>Ground every claim</h3><p>Semantic analysis stays tied to the object and frame that produced it.</p></article>
-            <article><BrainCircuit /><h3>Separate signal from noise</h3><p>Stable tracking and incident gates keep one action from becoming twenty alerts.</p></article>
-          </div>
-        </section>
-
-        <section className="architecture-section" id="architecture">
-          <div className="architecture-copy">
-            <span className="section-index">ARCHITECTURE / 03</span>
-            <h2>Built as a system,<br />not a black box.</h2>
-            <p>Perception, event storage, and automation remain separate and inspectable. Replace one layer without surrendering the rest.</p>
-            <button className="signal-button signal-button-light" onClick={onOpen}>
-              Open Democracy <ArrowRight />
-            </button>
-          </div>
-          <div className="architecture-map" aria-label="System architecture diagram">
-            <div className="map-node map-camera"><Camera /><span>Sources</span><small>Camera · RTSP · File</small></div>
-            <div className="map-line map-line-one" />
-            <div className="map-node map-vision"><ScanLine /><span>Perception</span><small>Detect · Ground · Track</small></div>
-            <div className="map-line map-line-two" />
-            <div className="map-node map-event"><CircleDot /><span>Event core</span><small>Normalize · Store · Audit</small></div>
-            <div className="map-line map-line-three" />
-            <div className="map-node map-workflow"><Workflow /><span>Workflows</span><small>Route · Execute · Verify</small></div>
+        <section className="run" id="run">
+          <h2>Run it on your machine.</h2>
+          <div>
+            <p>You need Docker and an NVIDIA API key. Add a Composio key for Slack, Sheets and Drive.</p>
+            <pre><code>{`git clone ${SOURCE}.git
+cd Democracy
+cp .env.example .env                         # set API_TOKEN
+cp perception/.env.example perception/.env   # set NVIDIA_API_KEY
+make up`}</code></pre>
+            <p>Then open localhost:5173, sign in with your token and add a camera. RTSP, ONVIF and webcams work.</p>
+            <div className="film-act">
+              <a className="btn" href={SOURCE}>Get the source</a>
+              <a href="/demo">Watch a recorded run</a>
+            </div>
           </div>
         </section>
       </main>
 
-      <footer className="marketing-footer">
-        <div className="brand-lockup"><span className="brand-mark"><ScanLine /></span><span>Democracy</span></div>
-        <p>Vision infrastructure with an audit trail.</p>
-        <button onClick={onOpen}>Sign in <ArrowRight /></button>
+      <footer className="landing-foot">
+        <p>
+          Built by <a href="https://github.com/toyeshhm">Toyeshh Medikonda</a>,{' '}
+          <a href="https://github.com/MrFibonacc1">Huzaifa Rehan</a>,{' '}
+          <a href="https://github.com/ethanzhoucool">Ethan Zhou</a> and{' '}
+          <a href="https://github.com/michaelmzl">michaelmzl</a>.
+        </p>
+        <p>The shop is a model, made and rendered in Blender.</p>
       </footer>
     </div>
   )

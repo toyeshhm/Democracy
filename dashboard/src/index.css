@@ -1,17 +1,13 @@
-@import url('https://fonts.googleapis.com/css2?family=DM+Mono:wght@400;500&family=Inter:wght@400;500;600;700&family=Manrope:wght@400;500;600;700&family=Playfair+Display:ital,wght@0,400;0,500;0,600;0,700;1,400;1,500&display=swap');
 @import 'tailwindcss';
 @import 'tw-animate-css';
-@import './marketing.css';
+@import './fonts.css';
 
 @custom-variant dark (&:is(.dark *));
 
 @theme inline {
-  --font-sans:
-    'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica,
-    Arial, sans-serif;
-  /* Elegant high-contrast display serif for headings (Lodestar reference). */
-  --font-display:
-    'Playfair Display', 'Iowan Old Style', 'Palatino Linotype', Georgia, serif;
+  --font-sans: 'Bricolage', system-ui, sans-serif;
+  --font-display: 'Bricolage', system-ui, sans-serif;
+  --font-mono: 'Space Mono', ui-monospace, monospace;
 
   --color-background: var(--background);
   --color-foreground: var(--foreground);
@@ -60,64 +56,56 @@
 }
 
 /*
- * Cream + white theme.
- * Backgrounds are a warm cream (page) with clean white surfaces (cards);
- * text is a warm near-black; the accent is a warm taupe/espresso rather than
- * any saturated hue — everything stays in the cream/white family.
+ * The shop's materials: a dark cutting mat for the rail, paper cards on a pale
+ * green-grey bench, and one orange for whatever needs a person.
  */
 :root {
   --radius: 0rem;
   color-scheme: light;
 
-  --background: oklch(0.977 0.012 88);   /* warm cream page */
-  --foreground: oklch(0.24 0.01 60);     /* warm near-black ink */
+  --background: #e9ede7;
+  --foreground: #1b211d;
+  --card: #fdfefb;
+  --card-foreground: #1b211d;
+  --popover: #fdfefb;
+  --popover-foreground: #1b211d;
 
-  --card: oklch(0.995 0.004 90);         /* near-white surface */
-  --card-foreground: oklch(0.24 0.01 60);
-  --popover: oklch(0.995 0.004 90);
-  --popover-foreground: oklch(0.24 0.01 60);
+  --primary: #bd3c10;
+  --primary-foreground: #ffffff;
+  --secondary: #dde4dc;
+  --secondary-foreground: #1b211d;
+  --muted: #e1e7df;
+  --muted-foreground: #505b53;
+  --accent: #d5dfd6;
+  --accent-foreground: #1b211d;
+  --destructive: #b3211c;
+  --destructive-foreground: #ffffff;
 
-  --primary: oklch(0.55 0.15 42);        /* paprika / terracotta — food-tone CTA */
-  --primary-foreground: oklch(0.985 0.01 88);
+  --border: #c6cfc6;
+  --input: #aab6ab;
+  --ring: #bd3c10;
 
-  --secondary: oklch(0.955 0.014 86);    /* soft cream fill */
-  --secondary-foreground: oklch(0.3 0.012 58);
+  --paprika: #bd3c10;
+  --paprika-foreground: #ffffff;
+  --mustard: #f0b429;
+  --mustard-foreground: #1b211d;
+  --olive: #1d6b54;
+  --olive-foreground: #ffffff;
 
-  --muted: oklch(0.955 0.014 86);
-  --muted-foreground: oklch(0.52 0.012 60);
+  --chart-1: #1d6b54;
+  --chart-2: #bd3c10;
+  --chart-3: #b98a58;
+  --chart-4: #2f6f8f;
+  --chart-5: #8a9a52;
 
-  --accent: oklch(0.94 0.018 84);        /* hover cream */
-  --accent-foreground: oklch(0.3 0.012 58);
-
-  --destructive: oklch(0.53 0.16 27);
-  --destructive-foreground: oklch(0.985 0.005 90);
-
-  --border: oklch(0.9 0.014 84);         /* warm hairline */
-  --input: oklch(0.9 0.014 84);
-  --ring: oklch(0.55 0.15 42);           /* paprika focus ring */
-
-  /* Warm food-tone button palette (paprika / mustard / olive). */
-  --paprika: oklch(0.55 0.15 42);
-  --paprika-foreground: oklch(0.985 0.01 88);
-  --mustard: oklch(0.72 0.13 78);
-  --mustard-foreground: oklch(0.28 0.03 70);
-  --olive: oklch(0.5 0.07 120);
-  --olive-foreground: oklch(0.98 0.01 110);
-
-  --chart-1: oklch(0.55 0.03 60);
-  --chart-2: oklch(0.62 0.03 80);
-  --chart-3: oklch(0.68 0.025 100);
-  --chart-4: oklch(0.45 0.02 50);
-  --chart-5: oklch(0.72 0.02 90);
-
-  --sidebar: oklch(0.965 0.014 87);      /* cream rail, slightly off page */
-  --sidebar-foreground: oklch(0.24 0.01 60);
-  --sidebar-primary: oklch(0.55 0.15 42);
-  --sidebar-primary-foreground: oklch(0.985 0.01 88);
-  --sidebar-accent: oklch(0.93 0.018 84);
-  --sidebar-accent-foreground: oklch(0.28 0.012 58);
-  --sidebar-border: oklch(0.9 0.014 84);
-  --sidebar-ring: oklch(0.34 0.017 55);
+  --sidebar: #0b211c;
+  --sidebar-foreground: #e6eee8;
+  --sidebar-primary: #ff6a3d;
+  --sidebar-primary-foreground: #1a0d06;
+  --sidebar-accent: #17392f;
+  --sidebar-accent-foreground: #ffffff;
+  --sidebar-border: #1d463b;
+  --sidebar-ring: #ff6a3d;
 }
 
 @layer base {
@@ -133,12 +121,11 @@
     background-color: var(--background);
     color: var(--foreground);
     font-family: var(--font-sans);
-    letter-spacing: -0.006em;
   }
   h1, h2, h3, h4, h5, h6 {
     font-family: var(--font-display);
-    font-weight: 500;
-    letter-spacing: -0.01em;
+    font-weight: 700;
+    letter-spacing: -0.03em;
     line-height: 1.1;
     text-wrap: balance;
   }
