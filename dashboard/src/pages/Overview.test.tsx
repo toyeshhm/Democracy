@@ -15,7 +15,6 @@ describe('Overview live activity feed', () => {
       workflows: [],
       events: [],
       runs: [],
-      live: false,
       observations: [{
         event_id: 'event-1',
         event_type: 'movement_detected',

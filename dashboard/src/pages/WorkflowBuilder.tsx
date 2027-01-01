@@ -173,7 +173,7 @@ export function WorkflowBuilder({ store }: { store: Store }) {
 
       {store.workflows.length === 0 ? (
         <div className="rounded-lg border border-dashed py-12 text-center text-sm text-muted-foreground">
-          No workflows yet. Create one to turn detections into agent + Composio actions.
+          No workflows yet. Create one to turn detections into actions.
         </div>
       ) : (
         <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
@@ -376,7 +376,7 @@ function NewWorkflowDialog({
             {[
               'When there is a spill, log it to a Google Doc',
               'If a zone is busy (>30 people), alert staff',
-              "When it's quiet, research supplier prices",
+              "When it's quiet, post a summary to Slack",
             ].map((ex) => (
               <button
                 key={ex}
@@ -443,7 +443,7 @@ function TestWorkflowDialog({
           <DialogDescription>
             {isSchedule
               ? 'Runs this scheduled workflow now over its lookback window.'
-              : 'Fires a synthetic event at this workflow. Optionally give it a product so the agent knows what to act on.'}
+              : 'Fires a synthetic event at this workflow. Optionally give it a product so the steps know what to act on.'}
           </DialogDescription>
         </DialogHeader>
 
@@ -1099,7 +1099,7 @@ function McpConfig({
     <div className="flex flex-col gap-4">
       <Field
         label="MCP server URL"
-        hint="Any MCP server (Composio toolkit URL, a Google MCP, your own). The engine calls it; H's agent isn't involved."
+        hint="Any MCP server (Composio toolkit URL, a Google MCP, your own). The engine calls it directly."
       >
         <Input
           value={(cfg.server_url as string) ?? ''}

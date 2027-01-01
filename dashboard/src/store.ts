@@ -307,7 +307,6 @@ function backendToCamera(st: CameraState, source: CameraSource, url?: string): C
 export function useStore() {
   const initialState = loadPersistedState()
   const [state, setState] = useState<PersistedState>(initialState)
-  const [live, setLive] = useState(false)
   // null = unknown, true/false = last known backend reachability.
   const [backendOnline, setBackendOnline] = useState<boolean | null>(null)
   const [testingRuns, setTestingRuns] = useState<Run[]>(() => initialState.testingRuns)
@@ -671,7 +670,7 @@ export function useStore() {
   }, [markBackend, hydrateRuns, replaceEvents])
 
   // Keep the event feed reconciled to real backend state even when camera
-  // analysis is paused. The Live toggle controls capture, not data freshness.
+  // analysis is paused.
   useEffect(() => {
     let stopped = false
 
@@ -707,9 +706,9 @@ export function useStore() {
     }, [replaceEvents, markBackend, hydrateRuns])
 
   // Camera state comes from the perception service, which is independent of the
-  // automation backend and the global `live` toggle — the Cameras page is always
+  // automation backend. The Cameras page is always
   // visible, so poll it on its own interval so a `connecting` camera can advance
-  // to `live` without the user flipping Live.
+  // to `live`.
   useEffect(() => {
     let stopped = false
     let inFlight = false
@@ -941,8 +940,6 @@ export function useStore() {
   return {
     ...state,
     runs,
-    live,
-    setLive,
     backendOnline,
     connectCamera,
     removeCamera,

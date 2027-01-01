@@ -5,7 +5,7 @@ import { eventMeta } from '../constants'
 import { timeAgo } from '../util'
 import { Card, CardContent } from '@/components/ui/card'
 import { Badge } from '@/components/ui/badge'
-import { StatusDot, EventIcon, GroundingBadge } from '../components/ui-kit'
+import { EventIcon, GroundingBadge } from '../components/ui-kit'
 import { cn } from '@/lib/utils'
 import { Check, Loader2, ExternalLink, ChevronLeft } from 'lucide-react'
 
@@ -17,8 +17,7 @@ export function Runs({ store, onOpenRun }: { store: Store; onOpenRun?: (id: stri
       {store.backendOnline === false && (
         <div className="rounded-lg border border-amber-500/40 bg-amber-500/10 px-4 py-3 text-sm text-amber-800">
           Automation backend unreachable. No live runs. Start it with{' '}
-          <code className="rounded bg-background/50 px-1">uvicorn main:app --port 8000</code>, then
-          Go live.
+          <code className="rounded bg-background/50 px-1">make up</code>.
         </div>
       )}
 
@@ -27,15 +26,11 @@ export function Runs({ store, onOpenRun }: { store: Store; onOpenRun?: (id: stri
           <h2 className="text-lg font-semibold">Runs</h2>
           <span className="text-sm text-muted-foreground">{runs.length} recent</span>
         </div>
-        <Badge variant="secondary" className="gap-1.5">
-          <StatusDot status={store.live ? 'live' : 'offline'} />
-          {store.live ? 'polling /runs' : 'paused, Go live'}
-        </Badge>
       </div>
 
       {runs.length === 0 ? (
         <div className="rounded-lg border border-dashed py-12 text-center text-sm text-muted-foreground">
-          No runs yet. Go live and trigger a workflow (or use its <b>Test</b> button) to watch steps
+          No runs yet. Trigger a workflow (or use its <b>Test</b> button) to watch steps
           execute here in real time.
         </div>
       ) : (

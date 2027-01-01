@@ -117,7 +117,6 @@ export const SUGGESTED_EVENT_TYPES: EventType[] = [
 ]
 
 export const CATEGORY_LABEL: Record<IntegrationCategory, string> = {
-  agent: 'Computer-use agent',
   storage: 'Storage',
   messaging: 'Messaging',
   custom: 'Custom',

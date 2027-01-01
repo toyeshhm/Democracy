@@ -41,4 +41,11 @@ describe('App', () => {
     expect(sessionStorage.getItem('democracy.api-token')).toBeNull()
     server.close()
   })
+
+  it('has no Go live switch, because the console always polls', async () => {
+    sessionStorage.setItem('democracy.api-token', 'right-token')
+    await openConsole('http://127.0.0.1:1')
+    expect(screen.getByRole('button', { name: /sign out/i })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /^(go )?live$/i })).not.toBeInTheDocument()
+  })
 })

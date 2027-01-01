@@ -4,8 +4,8 @@ The Democracy console, a single-page app to connect cameras, manage
 integrations, wire up automations, and watch the live event feed and workflow
 activity.
 
-Vite + React + TypeScript, no UI-library dependencies (hand-rolled CSS design
-system in `src/index.css`).
+Vite + React + TypeScript, with Tailwind and Radix-based components in
+`src/components/ui`.
 
 ## Run
 
@@ -54,4 +54,4 @@ src/
   pages/             # Overview, Cameras, Integrations, Automations, Events
 ```
 
-`Go live` in the top bar starts the event stream.
+The console polls the services on its own.

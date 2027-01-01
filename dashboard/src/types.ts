@@ -92,7 +92,6 @@ export interface ResolveCameraResponse {
 }
 
 export type IntegrationCategory =
-  | 'agent'
   | 'storage'
   | 'messaging'
   | 'custom'

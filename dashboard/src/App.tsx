@@ -10,7 +10,6 @@ import { Separator } from '@/components/ui/separator'
 import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
 import { Toaster } from '@/components/ui/sonner'
-import { StatusDot } from './components/ui-kit'
 import { Overview } from './pages/Overview'
 import { Cameras } from './pages/Cameras'
 import { Integrations } from './pages/Integrations'
@@ -25,11 +24,11 @@ import { Login } from './pages/Login'
 import { AUTOMATION_URL, clearToken, getToken, setToken, TOKEN_REJECTED_EVENT } from './api'
 
 const TITLES: Record<View, { title: string; sub: string }> = {
-  overview: { title: 'Overview', sub: 'Live perception and agent activity at a glance' },
+  overview: { title: 'Overview', sub: 'Live perception and workflow activity at a glance' },
   assistant: { title: 'AI Builder', sub: 'Describe an automation in plain English — I’ll build the workflow' },
   cameras: { title: 'Cameras', sub: 'Connect and monitor your video sources' },
-  integrations: { title: 'Integrations', sub: 'Action targets the agent and Composio can drive' },
-  automations: { title: 'Workflows', sub: 'Compose detections into ordered agent + Composio steps' },
+  integrations: { title: 'Integrations', sub: 'Where your workflows can send actions' },
+  automations: { title: 'Workflows', sub: 'Compose detections into ordered Composio, MCP and inventory steps' },
   runs: { title: 'Runs', sub: 'Live, step-by-step execution of your workflows' },
   events: { title: 'Event log', sub: 'Everything perception has detected' },
   testing: { title: 'Testing', sub: 'Upload an image and run detection through the perception model' },
@@ -107,15 +106,6 @@ function Dashboard({ onSignOut }: { onSignOut: () => void }) {
                 Testing in progress
               </Badge>
             ) : null}
-            <Button
-              variant={store.live ? 'default' : 'outline'}
-              size="sm"
-              onClick={() => store.setLive(!store.live)}
-              className="gap-2"
-            >
-              <StatusDot status={store.live ? 'live' : 'offline'} />
-              {store.live ? 'Live' : 'Go live'}
-            </Button>
             <Button variant="ghost" size="sm" onClick={store.clearLocalState}>
               Clear local cache
             </Button>

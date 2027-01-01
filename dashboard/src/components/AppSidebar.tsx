@@ -101,7 +101,7 @@ export function AppSidebar({ view, onChange, counts }: Props) {
 
       <SidebarFooter>
         <div className="px-2 py-1.5 text-xs text-muted-foreground">
-          Ambient perception → agentic action.
+          Camera events → workflow actions.
         </div>
       </SidebarFooter>
     </Sidebar>

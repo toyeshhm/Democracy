@@ -543,7 +543,7 @@ function AddCameraDialog({
               <>
                 <Field
                   label="Stream URL"
-                  hint="Perception samples this feed at ~2 fps (one frame every 0.5s) and sends frames to the Cosmos 3 Reasoner."
+                  hint="Perception samples this feed and sends frames to the configured vision model."
                 >
                   <Input
                     value={url}

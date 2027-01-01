@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { AppEvent, EventType, Run, TrackedObject, TrackingSummary } from '../types'
 import type { Store } from '../store'
-import { SUGGESTED_EVENT_TYPES, eventMeta } from '../constants'
+import { eventMeta } from '../constants'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -104,28 +104,16 @@ type TestingFileMeta = {
 }
 
 type TestingSessionDraft = {
-  discover: boolean
-  selected: string[]
-  customType: string
   zone: string
-  minConf: number
   fileMeta?: TestingFileMeta | null
 }
+
+const MIN_CONFIDENCE = 0.5
 
 function normalizeSessionDraft(input: unknown): TestingSessionDraft {
   if (!input || typeof input !== 'object') return defaultTestingSessionDraft()
   const parsed = input as Partial<TestingSessionDraft>
-  const selected =
-    Array.isArray(parsed.selected) && parsed.selected.every((item) => typeof item === 'string')
-      ? (parsed.selected as string[])
-      : [...SUGGESTED_EVENT_TYPES]
   const zone = typeof parsed.zone === 'string' ? parsed.zone : ''
-  const customType = typeof parsed.customType === 'string' ? parsed.customType : ''
-  const minConf =
-    typeof parsed.minConf === 'number' && Number.isFinite(parsed.minConf)
-      ? Math.max(0, Math.min(1, parsed.minConf))
-      : 0.5
-  const discover = parsed.discover !== false
   const fileMeta =
     parsed.fileMeta && typeof parsed.fileMeta === 'object'
       ? {
@@ -139,18 +127,14 @@ function normalizeSessionDraft(input: unknown): TestingSessionDraft {
         }
       : null
   if (!fileMeta?.name || !fileMeta.type) {
-    return { discover, selected, customType, zone, minConf, fileMeta: null }
+    return { zone, fileMeta: null }
   }
-  return { discover, selected, customType, zone, minConf, fileMeta }
+  return { zone, fileMeta }
 }
 
 function defaultTestingSessionDraft(): TestingSessionDraft {
   return {
-    discover: true,
-    selected: [...SUGGESTED_EVENT_TYPES],
-    customType: '',
     zone: '',
-    minConf: 0.5,
     fileMeta: null,
   }
 }
@@ -178,11 +162,7 @@ export function Testing({ store }: { store: Store }) {
   const initialDraft = useMemo(() => loadTestingSessionDraft(), [])
   const [preview, setPreview] = useState<string | null>(null)
   const [videoDuration, setVideoDuration] = useState<number | null>(null)
-  const [discover] = useState<boolean>(initialDraft.discover)
-  const [selected, setSelected] = useState<EventType[]>(initialDraft.selected)
-  const [customType, setCustomType] = useState(initialDraft.customType)
   const [zone, setZone] = useState(initialDraft.zone)
-  const [minConf, setMinConf] = useState<number>(initialDraft.minConf)
   const [fileMeta, setFileMeta] = useState<TestingFileMeta | null>(() => initialDraft.fileMeta ?? null)
   const [cameraId, setCameraId] = useState<string>('')
   const [liveStreaming, setLiveStreaming] = useState(false)
@@ -247,12 +227,12 @@ export function Testing({ store }: { store: Store }) {
       kind: 'video',
       model: liveModelLabel.model,
       mock: liveModelLabel.mock,
-      summary: computeLiveSummary(liveFrames, minConf),
+      summary: computeLiveSummary(liveFrames, MIN_CONFIDENCE),
       frames: liveFrames,
       frames_analyzed: liveFrames.length,
       events: liveEvents,
     }
-  }, [liveModelLabel, liveFrames, liveEvents, minConf])
+  }, [liveModelLabel, liveFrames, liveEvents])
   const selectedCam = useMemo(
     () => liveCameras.find((camera) => camera.id === cameraId),
     [liveCameras, cameraId],
@@ -391,11 +371,7 @@ export function Testing({ store }: { store: Store }) {
   useEffect(() => {
     const effectivePreviewName = file?.name ?? fileMeta?.name
     saveTestingSessionDraft({
-      discover,
-      selected,
-      customType,
       zone,
-      minConf,
       fileMeta: effectivePreviewName
         ? {
             name: effectivePreviewName,
@@ -408,7 +384,7 @@ export function Testing({ store }: { store: Store }) {
           }
         : null,
     })
-  }, [discover, fileMeta, file, isVideo, minConf, selected, customType, zone])
+  }, [fileMeta, file, isVideo, zone])
 
   const pick = (f: File | null | undefined) => {
     if (!f) return
@@ -428,18 +404,6 @@ export function Testing({ store }: { store: Store }) {
     store.setTestingFile(f)
   }
 
-  const toggleEvent = (t: EventType) =>
-    setSelected((s) => (s.includes(t) ? s.filter((x) => x !== t) : [...s, t]))
-
-  const addCustom = () => {
-    const slug = customType
-      .toLowerCase()
-      .replace(/[^a-z0-9]+/g, '_')
-      .replace(/^_+|_+$/g, '')
-    if (slug && !selected.includes(slug)) setSelected((s) => [...s, slug])
-    setCustomType('')
-  }
-
   const estimateVideoSampling = useCallback((videoIsTarget = isVideo) => {
     if (!videoIsTarget || !videoDuration || !Number.isFinite(videoDuration)) {
       return { fps: 0.8, maxFrames: 8 }
@@ -449,8 +413,8 @@ export function Testing({ store }: { store: Store }) {
     return { fps: Number(fps.toFixed(2)), maxFrames }
   }, [isVideo, videoDuration])
 
-  const canRunFromUpload = !!file && !!zone.trim() && (discover || selected.length > 0)
-  const canRunFromCamera = !!cameraId && !!zone.trim() && (discover || selected.length > 0)
+  const canRunFromUpload = !!file && !!zone.trim()
+  const canRunFromCamera = !!cameraId && !!zone.trim()
 
   useEffect(() => {
     const camera = store.cameras.find((candidate) => candidate.id === cameraId)
@@ -462,7 +426,7 @@ export function Testing({ store }: { store: Store }) {
     // Runs can be created async after workflow execution starts; poll once more.
     await new Promise((resolve) => setTimeout(resolve, 900))
     await store.refreshRuns()
-    // and one more quick pass for slower agents.
+    // and one more quick pass for slower runs.
     await new Promise((resolve) => setTimeout(resolve, 900))
     await store.refreshRuns()
   }, [store])
@@ -558,11 +522,12 @@ export function Testing({ store }: { store: Store }) {
         if (!PERCEPTION_URL) throw new Error('VITE_PERCEPTION_URL is not configured')
         const fd = new FormData()
         fd.append('file', activeFile)
-        fd.append('events', discover ? '' : selected.join(','))
+        // Empty `events` → open-ended discovery on the server.
+        fd.append('events', '')
         fd.append('zone', location)
         fd.append('source_id', `${sourceId}:${trackingSessionRef.current}`)
         fd.append('update_tracking', 'false')
-        fd.append('min_confidence', String(minConf))
+        fd.append('min_confidence', String(MIN_CONFIDENCE))
         const res = await apiFetch(`${PERCEPTION_URL}/detect`, {
           method: 'POST',
           body: fd,
@@ -624,7 +589,7 @@ export function Testing({ store }: { store: Store }) {
         if (generation === liveSessionGenerationRef.current) setLiveBusy(false)
       }
     },
-    [discover, selected, minConf, store],
+    [store],
   )
 
   const runFromCamera = useCallback(async () => {
@@ -720,7 +685,7 @@ export function Testing({ store }: { store: Store }) {
 
   // Kept in a ref for the same reason as runFromCameraRef above — the loop
   // below shouldn't restart just because runLiveAnalysisTick's identity
-  // churns (it closes over discover/selected/zone/minConf/store).
+  // churns (it closes over zone/store).
   const runLiveAnalysisTickRef = useRef(runLiveAnalysisTick)
   useEffect(() => {
     runLiveAnalysisTickRef.current = runLiveAnalysisTick
@@ -851,9 +816,9 @@ export function Testing({ store }: { store: Store }) {
       const fd = new FormData()
       fd.append('file', activeFile)
       // Empty `events` → open-ended discovery on the server.
-      fd.append('events', discover ? '' : selected.join(','))
+      fd.append('events', '')
       fd.append('zone', zone)
-      fd.append('min_confidence', String(minConf))
+      fd.append('min_confidence', String(MIN_CONFIDENCE))
       const endpoint = activeIsVideo ? '/detect_video' : '/detect'
       if (activeIsVideo) {
         const { fps, maxFrames } = estimateVideoSampling(activeIsVideo)
@@ -903,7 +868,7 @@ export function Testing({ store }: { store: Store }) {
           if (persistedEvents.length) store.ingestEvents(persistedEvents)
           if (postError) runError = postError
           if (postError) store.setTestingError(postError)
-          // Surface the agent working live in this tab. The H agent runs far
+          // Surface the runs in this tab. One can last
           // longer than waitForRunCompletion's window, so hand the run IDs to
           // the WorkflowActivity panel, which polls them to completion on its own.
           if (runIds.length) setWorkflowRunIds([...runIds])
@@ -1151,7 +1116,7 @@ export function Testing({ store }: { store: Store }) {
           )}
 
           <Button variant="olive" disabled={!canRunFromUpload || busy} onClick={() => run()}>
-            {busy ? 'Running detection…' : discover ? 'Discover events' : 'Run detection'}
+            {busy ? 'Running detection…' : 'Discover events'}
           </Button>
         </CardContent>
       </Card>
@@ -1199,7 +1164,7 @@ export function Testing({ store }: { store: Store }) {
                   <Loader2 className="size-4 animate-spin" /> waiting for the first frame…
                 </div>
               )}
-              {liveResult && <VideoResults r={liveResult} minConf={minConf} />}
+              {liveResult && <VideoResults r={liveResult} minConf={MIN_CONFIDENCE} />}
               {liveBusy && liveResult && (
                 <div className="mt-3 flex items-center gap-2 text-xs text-muted-foreground">
                   <Loader2 className="size-3 animate-spin" /> analyzing next frame…
@@ -1228,21 +1193,19 @@ export function Testing({ store }: { store: Store }) {
                 </div>
               )}
 
-              {result && result.kind === 'video' && <VideoResults r={result} minConf={minConf} />}
+              {result && result.kind === 'video' && <VideoResults r={result} minConf={MIN_CONFIDENCE} />}
 
           {result && result.kind !== 'video' && (
             <div className="flex flex-col gap-5">
               {(result.verdicts ?? []).length === 0 && (
                 <div className="py-6 text-center text-sm text-muted-foreground">
-                  {result.mode === 'targeted'
-                    ? 'None of the selected events were detected.'
-                    : 'No actionable events found in this frame.'}
+                  No actionable events found in this frame.
                 </div>
               )}
               <div className="flex flex-col divide-y divide-border/60">
                 {(result.verdicts ?? []).map((v) => {
                   const m = eventMeta(v.event_type)
-                  const fired = v.detected && (v.confidence ?? 0) >= minConf && !v.error
+                  const fired = v.detected && (v.confidence ?? 0) >= MIN_CONFIDENCE && !v.error
                   return (
                     <div key={v.event_type} className="flex items-start gap-3 py-3 first:pt-0">
                       <div className="flex size-9 shrink-0 items-center justify-center rounded-md bg-muted" style={{ color: m?.color }}>
