@@ -209,7 +209,8 @@ make check
 ```
 
 The first run creates an isolated `.venv-check` with only the Python packages the
-automation and perception suites need. The check runs both Python suites, the
+automation and perception suites need, and installs the dashboard's packages. It
+needs Python, Node and Docker Compose. The check runs both Python suites, the
 dashboard interaction tests, the production dashboard build, and Docker Compose
 configuration validation.
 

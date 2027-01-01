@@ -9,7 +9,10 @@ down:
 logs:
 	docker compose logs -f --tail=200
 
-setup-check: .venv-check/.requirements-installed
+setup-check: .venv-check/.requirements-installed dashboard/node_modules/.package-lock.json
+
+dashboard/node_modules/.package-lock.json: dashboard/package-lock.json
+	@npm --prefix dashboard ci
 
 .venv-check/.requirements-installed: requirements-test.txt
 	@test -x .venv-check/bin/python || python3 -m venv .venv-check
