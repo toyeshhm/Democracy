@@ -20,6 +20,7 @@ for the full architecture.
    GO2RTC_URL=http://localhost:1984 \
    GO2RTC_RTSP=rtsp://localhost:8554 \
    AUTOMATION_URL=https://<your-cloud>/ \
+   API_TOKEN=<the same token the cloud automation uses> \
    NVIDIA_API_KEY=nvapi-... \
    python -m perception.server           # :8008
    ```
@@ -30,6 +31,9 @@ for the full architecture.
 
    Either way the camera is registered in go2rtc and sampled from the
    normalized `rtsp://localhost:8554/<name>` stream.
+
+The gateway listens on 127.0.0.1 only. To view WebRTC from another device, change
+`webrtc.listen` in `go2rtc.yaml`, knowing that go2rtc itself has no login here.
 
 ## Why go2rtc
 

@@ -18,6 +18,8 @@ npm run build    # typecheck + production build to dist/
 ## How it talks to the backend
 
 Set `VITE_AUTOMATION_URL` (see `.env.example`) to the `automation/` service.
+Sign in with the services' `API_TOKEN`. It is typed at run time and kept in
+`sessionStorage`; never put it in a `VITE_` variable, which ends up in the build.
 When reachable, the dashboard polls `GET {url}/events` for live events. When a
 service is unavailable, the UI reports it as offline and does not synthesize
 events, cameras, workflows, connections, or successful mutations. UI cache is

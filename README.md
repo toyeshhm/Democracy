@@ -153,6 +153,7 @@ You need Docker and Docker Compose. For local development without Docker, use
 Node 22 or newer for the dashboard and Python 3.11 or newer for the services.
 
 ```bash
+cp .env.example .env   # then set API_TOKEN in it
 make up       # build and supervise dashboard, automation, and perception
 make logs     # follow all service logs
 make down
@@ -162,13 +163,20 @@ Docker Compose health-checks each service and restarts failures. The automation
 database lives in the named `automation-data` volume, including durable workflow
 cooldown claims and inventory counts, so restarts do not reset them. Enable the
 optional LAN camera gateway with
-`docker compose --profile camera-gateway up --build -d`.
+`docker compose --profile camera-gateway up --build -d`. The gateway listens on
+127.0.0.1 only, so use it with perception run directly on the same machine.
+
+Open http://localhost:5173 and sign in with your `API_TOKEN`. Ports are published
+on 127.0.0.1 only.
 
 ## Configuration
 
 Democracy starts empty and fails closed when required services or credentials
 are unavailable. Copy each `.env.example` and configure the deployment:
 
+- `.env` (Docker Compose): `API_TOKEN` and `CORS_ORIGINS` for both services.
+  Without Docker, set the same `API_TOKEN` in `automation/.env` and
+  `perception/.env`.
 - `perception/.env`: `NVIDIA_API_KEY` for the vision reasoner.
   `OBJECT_DETECTOR_PROVIDER` selects `yolo` (the default) or the separately
   installed `rfdetr` adapter. `YOLO_MODEL`, `YOLO_CONF`, and `YOLO_IMGSZ` tune
@@ -178,10 +186,16 @@ are unavailable. Copy each `.env.example` and configure the deployment:
   at the two backends. The pinned MediaPipe asset URLs have optional overrides
   for self-hosted or air-gapped deployments.
 
-The dashboard includes a public landing page and a polished preview login flow.
-That login stores a local browser session so the product shell can be evaluated;
-it is not server-side authentication. Connect an identity provider and enforce
-authorization in the backend before exposing a production deployment.
+Every API route except `/health` needs `Authorization: Bearer $API_TOKEN`, and
+with no token set the services refuse everything. The console asks for the token
+at sign-in and keeps it in the browser tab's `sessionStorage`. Images and streams
+use signed URLs that expire in two minutes. One shared token is not per-user
+access control, so add that before exposing a deployment to other people.
+
+Over the API, camera sources are limited to device indexes and `rtsp`/`http(s)`
+URLs that are not loopback, link-local or cloud metadata addresses. Set
+`ALLOW_LOCAL_SOURCES=1` in `perception/.env` to allow files, screen and window
+capture too.
 
 See [perception/OPTIONAL_VISION_BACKENDS.md](perception/OPTIONAL_VISION_BACKENDS.md)
 for isolated dependency lanes, reproducible detector benchmarks, and promotion

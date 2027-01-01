@@ -19,7 +19,7 @@ One-time setup (from inside `perception/`):
 cd perception
 python -m venv .venv && source .venv/bin/activate
 pip install -r requirements.txt
-cp .env.example .env   # fill in NVIDIA_API_KEY (or use --mock)
+cp .env.example .env   # set API_TOKEN; fill in NVIDIA_API_KEY (or use --mock)
 ```
 
 YOLO is the default local object detector. RF-DETR is an optional alternative
@@ -70,9 +70,12 @@ python -m perception --source "window:Camera Viewer:0,80,1280,600" --zone securi
 python -m perception.server                 # http://localhost:8008
 # (equivalently: uvicorn perception.server:app --port 8008 --app-dir .)
 
-# Static host for saved frames (so snapshot_url resolves):
-python -m perception.snapshot_server        # http://localhost:8001/snapshots/...
 ```
+
+The server binds 127.0.0.1, needs `API_TOKEN` on every route but `/health`, and
+serves saved frames at `/snapshots/<name>.jpg`. The `--source screen` and
+`window:` commands above are the CLI; to add such sources (or files) through the
+API, set `ALLOW_LOCAL_SOURCES=1`.
 
 `.env` is loaded automatically by absolute path, so the commands above pick up
 your `NVIDIA_API_KEY` from any working directory.
@@ -94,7 +97,8 @@ your `NVIDIA_API_KEY` from any working directory.
 | `pipeline.py` | Orchestration + `TrafficAggregator` |
 | `server.py` | Fast `/track`, semantic `/detect`, video analysis, and camera-control HTTP APIs |
 | `__main__.py` | CLI |
-| `snapshot_server.py` | Static host for saved frames |
+| `source_policy.py` | Which camera sources the API accepts |
+| `snapshot_server.py` | Old loopback-only frame host; `server.py` now serves snapshots |
 | `make_test_clip.py` | Synthetic clip generator for offline tests |
 
 ## Notes / decisions

@@ -23,6 +23,7 @@ start empty; cameras, workflows, inventory, events, and runs are user-created.
 ```bash
 cd automation
 python3 -m venv .venv && .venv/bin/pip install -r requirements.txt
+cp .env.example .env   # then set API_TOKEN
 .venv/bin/uvicorn main:app --port 8000 --reload
 ```
 
@@ -30,7 +31,9 @@ Then in another terminal:
 
 ```bash
 .venv/bin/python send_event.py spill --zone zone_b
-curl -s localhost:8000/runs | python3 -m json.tool   # watch steps progress
+# Every route but /health needs the token from .env.
+export API_TOKEN=...   # same value
+curl -s -H "Authorization: Bearer $API_TOKEN" localhost:8000/runs | python3 -m json.tool   # watch steps progress
 ```
 
 No API keys are needed to develop the engine, but Composio steps fail closed

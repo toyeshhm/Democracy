@@ -9,7 +9,7 @@
 #   cd deploy/edge && docker compose up -d
 #   # then, on the same box:
 #   GO2RTC_URL=http://localhost:1984 GO2RTC_RTSP=rtsp://localhost:8554 \
-#   AUTOMATION_URL=https://<cloud>/  python -m perception.server
+#   AUTOMATION_URL=https://<cloud>/  API_TOKEN=<cloud token>  python -m perception.server
 #
 # host networking is required so go2rtc can do ONVIF WS-Discovery and reach
 # cameras on the local subnet.
