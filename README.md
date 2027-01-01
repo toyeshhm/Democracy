@@ -5,7 +5,7 @@
 
 Democracy watches a space through an ordinary security camera, understands what
 is happening, and reacts by driving real software: updating spreadsheets,
-saving files to Drive, calling MCP tools, and posting to Slack.
+calling MCP tools, and posting to Slack.
 
 - [The problem](#the-problem)
 - [What it does](#what-it-does)
@@ -82,7 +82,7 @@ RF-DETR can be evaluated behind the same detection contract.
 
 Every event flows into a workflow engine. You compose automations visually: a
 trigger (event type, zone, confidence, cooldown) and an ordered list of steps.
-Steps call Composio for Drive, Sheets, and Slack, invoke configured MCP tools,
+Steps call Composio for Sheets and Slack, invoke configured MCP tools,
 or adjust persisted inventory. A live dashboard shows
 every detection and workflow run step by step.
 
@@ -122,7 +122,7 @@ every detection and workflow run step by step.
   **Ultralytics YOLO** by default or optional **RF-DETR** for local grounding.
 - **MediaPipe Tasks Vision** for browser-side hand landmarks, with server-side
   pose and OpenCV motion fallbacks.
-- **Composio** for Drive, Sheets, and Slack.
+- **Composio** for Sheets and Slack.
 - **FastAPI** and SQLite for the workflow engine, **React** and **Vite** for the
   dashboard, **OpenCV** for frame sampling.
 
@@ -182,7 +182,7 @@ are unavailable. Copy each `.env.example` and configure the deployment:
   `OBJECT_DETECTOR_PROVIDER` selects `yolo` (the default) or the separately
   installed `rfdetr` adapter. `YOLO_MODEL`, `YOLO_CONF`, and `YOLO_IMGSZ` tune
   the default accuracy/latency tradeoff. `--mock` is explicit test mode only.
-- `automation/.env`: `COMPOSIO_API_KEY` for Drive, Sheets, and Slack.
+- `automation/.env`: `COMPOSIO_API_KEY` for Sheets and Slack.
 - `dashboard/.env`: `VITE_AUTOMATION_URL` and `VITE_PERCEPTION_URL` point the UI
   at the two backends. The pinned MediaPipe asset URLs have optional overrides
   for self-hosted or air-gapped deployments.

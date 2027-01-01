@@ -87,12 +87,16 @@ def _build_arguments(action: str, config: dict) -> dict:
     if action == "slack_message":
         return {"channel": config["channel"], "text": config["text"]}
     if action == "sheets_append":
-        if not config.get("values"):
+        rows = config.get("values") or []
+        if not all(isinstance(row, list) for row in rows):
+            rows = [rows]  # a drafted step can hold one flat row
+        if not any(str(cell).strip() for row in rows for cell in row):
             raise ValueError("the Google Sheets step has no row to add")
         return {
             "spreadsheet_id": config["spreadsheet_id"],
             "sheet_name": config.get("sheet_name", "Sheet1"),
-            "values": config["values"],  # list of rows
+            "values": rows,
+            "value_input_option": "RAW",  # event text must never run as a formula
         }
     raise ValueError(action)
 

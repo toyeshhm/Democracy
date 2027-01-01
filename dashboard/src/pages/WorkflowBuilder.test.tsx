@@ -86,4 +86,22 @@ describe('WorkflowBuilder', () => {
     const [workflow] = saveWorkflow.mock.calls[0]
     expect(workflow.steps.at(-1).config.values).toEqual([['{{event.location}}', 'spill, wet floor']])
   })
+
+  it('opens a Google Sheets step whose row was drafted as a flat list', async () => {
+    const store = {
+      workflows: [{
+        id: 'w', name: 'Spill log', enabled: true,
+        trigger: { event_type: 'spill', min_confidence: 0.6, cooldown_sec: 60 },
+        steps: [{ id: 's1', type: 'composio', config: { action: 'sheets_append', values: ['aisle 4', 'spill'] } }],
+      }],
+      backendOnline: true, saveWorkflow: vi.fn(),
+      testWorkflow: vi.fn(), toggleWorkflow: vi.fn(), removeWorkflow: vi.fn(),
+    } as unknown as Store
+    const user = userEvent.setup()
+
+    render(<WorkflowBuilder store={store} />)
+    await user.click(screen.getByRole('button', { name: /edit/i }))
+    fireEvent.click(document.querySelector('[data-id="s1"]')!)
+    expect(screen.getByLabelText(/row, one cell per line/i)).toHaveValue('aisle 4\nspill')
+  })
 })

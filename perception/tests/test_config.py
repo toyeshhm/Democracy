@@ -6,6 +6,10 @@ from perception.config import Config
 
 
 class ConfigTests(unittest.TestCase):
+    def test_a_stray_newline_never_reaches_the_auth_header(self):
+        with patch.dict(os.environ, {"VLM_API_KEY": " test-key\n"}):
+            self.assertEqual(Config.from_env().api_key, "test-key")
+
     def test_grounding_is_always_local_yolo(self):
         with patch.dict(
             os.environ,

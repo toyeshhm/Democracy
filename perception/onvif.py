@@ -186,7 +186,10 @@ def discover(timeout: float = 4.0) -> list[dict]:
             if not xaddrs:
                 continue
             xaddr = xaddrs[0]
-            host, _ = _xaddr_host_port(xaddr)
+            try:
+                host, _ = _xaddr_host_port(xaddr)
+            except ValueError:  # one malformed address must not hide the rest
+                continue
             entry: dict = {"name": host, "ip": host, "xaddr": xaddr}
             # Best-effort unauthenticated device info; skip silently on failure.
             info = _device_info(xaddr)

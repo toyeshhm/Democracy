@@ -85,7 +85,7 @@
           },
           "config": {
             "type": "object",
-            "description": "Per-type config. composio: {action: drive_upload|sheets_append|slack_message, ...params}. condition: {expression}. mcp: {server_url, tool, arguments}. inventory_adjust: {sku, delta}.",
+            "description": "Per-type config. composio: {action: sheets_append|slack_message, ...params}. condition: {expression}. mcp: {server_url, tool, arguments}. inventory_adjust: {sku, delta}.",
             "additionalProperties": true
           }
         }

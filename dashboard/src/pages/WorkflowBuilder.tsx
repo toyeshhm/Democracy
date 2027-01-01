@@ -1152,7 +1152,9 @@ function StepConfig({
 
   if (step.type === 'composio') {
     const action = cfg.action ?? 'slack_message'
-    const rows = (step.config.values ?? []) as string[][]
+    // A drafted step can hold one flat row instead of a list of rows.
+    const values = Array.isArray(step.config.values) ? step.config.values : []
+    const rows = (values.every(Array.isArray) ? values : [values]) as string[][]
     return (
       <div className="flex flex-col gap-4">
         <Field label="Action">

@@ -1,9 +1,11 @@
 import os
 import tempfile
 import threading
+import time
 import unittest
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+from types import SimpleNamespace
 from unittest.mock import patch
 
 import cv2
@@ -145,6 +147,26 @@ class CameraAddressTest(unittest.TestCase):
             with self.assertRaises(RuntimeError):
                 onvif._CameraTransport().post(address, b"", {})
         self.assertEqual(hits, [])
+
+    def test_a_huge_camera_error_is_hidden_quickly(self) -> None:
+        for part in ("/user=", "://"):
+            started = time.monotonic()
+            gateway.redact(part * 20_000)
+            self.assertLess(time.monotonic() - started, 1)
+        cut = gateway.redact("failed " + "x" * 1970 + " rtsp://admin:hunter2" + "2" * 100 + "@192.168.1.50/s")
+        self.assertNotIn("hunter", cut)
+
+    def test_one_bad_address_does_not_hide_the_other_cameras(self) -> None:
+        addresses = ["http://192.168.1.5:99999/x", "http://192.168.1.6/x"]
+        services = [SimpleNamespace(getXAddrs=lambda a=a: [a]) for a in addresses]
+        wsd = SimpleNamespace(start=lambda: None, stop=lambda: None,
+                              searchServices=lambda **_: services)
+        with patch.object(onvif, "_WSD_OK", True), patch.object(
+            onvif, "ThreadedWSDiscovery", lambda: wsd, create=True
+        ), patch.object(onvif, "QName", lambda *_: None), patch.object(
+            onvif, "_device_info", return_value=None
+        ):
+            self.assertEqual([c["ip"] for c in onvif.discover()], ["192.168.1.6"])
 
     def test_an_odd_camera_reply_never_drops_the_address_check(self) -> None:
         made: list[object] = []

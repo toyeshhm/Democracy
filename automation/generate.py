@@ -21,7 +21,7 @@ LLM_BASE_URL = (
     or "https://integrate.api.nvidia.com/v1"
 )
 LLM_MODEL = os.environ.get("LLM_MODEL") or os.environ.get("VLM_MODEL") or "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning"
-LLM_API_KEY = os.environ.get("NVIDIA_API_KEY") or os.environ.get("LLM_API_KEY")
+LLM_API_KEY = (os.environ.get("NVIDIA_API_KEY") or os.environ.get("LLM_API_KEY") or "").strip()
 
 _SYSTEM = """You convert a plain-English request into ONE Democracy automation \
 workflow, returned as a single JSON object and NOTHING else (no prose, no \

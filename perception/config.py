@@ -98,7 +98,7 @@ class Config:
         model = os.getenv("VLM_MODEL", DEFAULT_MODEL)
         # Optional: a stronger model for the open-ended discovery pass.
         discover_model = os.getenv("VLM_DISCOVER_MODEL") or model
-        api_key = os.getenv("VLM_API_KEY") or os.getenv("NVIDIA_API_KEY")
+        api_key = (os.getenv("VLM_API_KEY") or os.getenv("NVIDIA_API_KEY") or "").strip() or None
         provider = os.getenv("OBJECT_DETECTOR_PROVIDER", "yolo").strip().lower()
         provider = {"rf-detr": "rfdetr", "rf_detr": "rfdetr"}.get(provider, provider)
         if provider not in {"yolo", "rfdetr"}:

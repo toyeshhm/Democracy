@@ -51,6 +51,16 @@ class ComposioStepTests(unittest.TestCase):
             with self.assertRaisesRegex(composio_step.ComposioExecutionError, "connected account"):
                 composio_step.execute(self.config, {})
 
+    def test_sheets_rows_are_wrapped_and_blank_ones_refused(self):
+        config = {"action": "sheets_append", "spreadsheet_id": "s"}
+        for values in (["a", "b"], [["a", "b"]]):
+            args = composio_step._build_arguments("sheets_append", {**config, "values": values})
+            self.assertEqual(args["values"], [["a", "b"]])
+            self.assertEqual(args["value_input_option"], "RAW")
+        for values in (None, [], [[]], [[""]], [["", " "]]):
+            with self.assertRaisesRegex(ValueError, "no row to add"):
+                composio_step._build_arguments("sheets_append", {**config, "values": values})
+
     def test_unsuccessful_sdk_response_fails_step(self):
         client = _Client(result={"successful": False, "error": "channel_not_found"})
         with patch.dict(os.environ, {"COMPOSIO_API_KEY": "redacted"}, clear=True), patch.object(

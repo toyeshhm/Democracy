@@ -58,6 +58,10 @@ def redact(text: str) -> str:
     Deliberately greedy up to the last "@", so a password holding an unencoded
     "/" or "@" cannot leak part of itself.
     """
+    if len(text) > 2000:
+        # A device writes some of these messages, and the patterns slow down with
+        # the square of the length. Drop the cut-off last word: it may hold a login.
+        text = re.sub(r"\S*$", "", text[:2000])
     text = _PATH_LOGIN.sub(r"\1***\2***", _USERINFO.sub("***@", text))
     return _SECRET_PARAM.sub(r"\1***", text)
 
