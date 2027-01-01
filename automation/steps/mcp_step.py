@@ -9,7 +9,8 @@ config: {
   "arguments": { … }                # tool args; {{event.*}} templating applies
 }
 
-Auth: bearer token via MCP_SERVER_TOKEN env (or per-step config "token").
+Auth: bearer token from per-step config "token", or MCP_SERVER_TOKEN env, which is
+sent only when the step uses MCP_SERVER_URL.
 Servers with their own OAuth (e.g. hosted Google MCPs) handle it server-side
 after a one-time link.
 """
@@ -38,7 +39,8 @@ def execute(config: dict, event: dict) -> dict:
         "Accept": "application/json, text/event-stream",
         "Content-Type": "application/json",
     }
-    token = config.get("token") or DEFAULT_TOKEN
+    # The env token belongs to the env server only: any workflow can name a URL.
+    token = config.get("token") or (DEFAULT_TOKEN if server_url == DEFAULT_SERVER_URL else "")
     if token:
         headers["Authorization"] = f"Bearer {token}"
 
