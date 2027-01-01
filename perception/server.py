@@ -46,6 +46,7 @@ from .capture import CameraRegistry
 from .config import Config
 from .detector_factory import DetectorProvider
 from .sampler import Frame, sample_frames
+from .source_policy import source_error
 from .tracking import (
     IncidentGate,
     TrackingManager,
@@ -475,6 +476,7 @@ def live_start(body: dict):
     min_confidence = float(body.get("min_confidence", 0.5) or 0.5)
     if not source:
         return JSONResponse(status_code=400, content={"error": "source is required"})
+    _require_allowed_source(source)
     try:
         status = _live.start(camera_id, source, zone, fps, events, min_confidence)
     except ValueError as exc:
@@ -894,9 +896,9 @@ async def detect_video(
 
 class CameraCreate(BaseModel):
     """Request body for POST /cameras. `source` accepts "webcam", an integer
-    index string, an rtsp:// or http(s):// URL, a file path, or
-    ``screen[:X,Y,W,H]`` for a desktop region, or ``window:App Name`` for a
-    specific macOS application window."""
+    index string, an rtsp:// or http(s):// URL, or a handle from
+    /discover/resolve. With ALLOW_LOCAL_SOURCES=1 it also takes a file path,
+    ``screen[:X,Y,W,H]`` or ``window:App Name``."""
 
     name: str
     source: str
@@ -907,7 +909,6 @@ class CameraCreate(BaseModel):
     fps: float = Field(default=2.0, gt=0, le=30)
     events: list[str] = []
     mock: bool = False
-    automation_url: str | None = None  # optional override; defaults to Config
     # Tri-state routing control:
     #   True  → always front the source with go2rtc (falls back if it's down),
     #   False → never (direct sampling, the legacy path),
@@ -920,22 +921,31 @@ def _is_network_source(source: str) -> bool:
     return source.lower().startswith(("rtsp://", "http://", "https://", "onvif://"))
 
 
+def _require_allowed_source(source: str) -> None:
+    error = source_error(source)
+    if error:
+        raise HTTPException(status_code=422, detail=error)
+
+
 @app.post("/cameras", status_code=201)
 def create_camera(body: CameraCreate):
     """Create and start a live-capture worker; returns its state object.
 
     When gateway routing applies, the worker samples the normalized go2rtc RTSP
     stream while the original request source is preserved as ``origin`` for
-    display. Local devices (webcam / index / file) stay direct unless the caller
-    explicitly opts in with ``use_gateway=True``.
+    display. Local devices (webcam / index / file) always stay direct.
     """
-    # Route through go2rtc when explicitly requested, or (auto) for network URLs.
-    # Local devices only route on an explicit opt-in.
-    should_route = body.use_gateway is True or (
-        body.use_gateway is None and _is_network_source(body.source)
-    )
+    source = body.source
+    if source.startswith(onvif_mod.HANDLE_PREFIX):
+        source = onvif_mod.stream_for(source) or ""
+        if not source:
+            raise HTTPException(422, detail="camera handle expired; resolve it again")
+    _require_allowed_source(source)
+    # go2rtc also runs `exec:` and `ffmpeg:` sources, so only network URLs that
+    # passed the check above are ever handed to it.
+    should_route = body.use_gateway is not False and _is_network_source(source)
 
-    sample_source = body.source
+    sample_source = source
     origin = None
     stream_key = None
     # available() is only consulted when routing is on the table, so the direct
@@ -945,10 +955,10 @@ def create_camera(body: CameraCreate):
     # name, so two cameras with the same name don't collide/cross-delete.
     if should_route and gateway.available():
         candidate_key = f"{gateway.slug(body.name)}-{uuid4().hex[:6]}"
-        normalized = gateway.register(candidate_key, body.source)
+        normalized = gateway.register(candidate_key, source)
         if normalized is not None:
             sample_source = normalized
-            origin = body.source
+            origin = source
             stream_key = candidate_key
 
     # Store the stream key atomically with the camera's existence, so a DELETE
@@ -962,7 +972,6 @@ def create_camera(body: CameraCreate):
             fps=body.fps,
             events=body.events,
             mock=body.mock,
-            automation_url=body.automation_url,
             origin=origin,
             gateway_stream=stream_key,
         )
@@ -1110,15 +1119,19 @@ def discover_cameras(timeout: float = Query(4.0, gt=0, le=15)):
 
 @app.post("/discover/resolve")
 def resolve_camera(body: ResolveRequest):
-    """Resolve an ONVIF camera's RTSP URL (creds embedded) via GetStreamUri.
+    """Resolve an ONVIF camera's stream via GetStreamUri. Returns a short-lived
+    handle for POST /cameras, not the URL, which carries the password.
     Bad creds / unreachable host / missing ONVIF deps → 400 with a detail."""
     try:
         rtsp_url = onvif_mod.resolve_stream(
             body.xaddr, body.username, body.password, body.profile_index
         )
     except Exception as e:
-        raise HTTPException(status_code=400, detail=f"could not resolve stream: {e}")
-    return {"rtsp_url": rtsp_url}
+        message = gateway.redact(str(e))
+        if body.password:
+            message = message.replace(body.password, "***")
+        raise HTTPException(status_code=400, detail=f"could not resolve stream: {message}")
+    return {"handle": onvif_mod.remember_stream(rtsp_url), "url": gateway.redact(rtsp_url)}
 
 
 def main():

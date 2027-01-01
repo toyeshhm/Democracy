@@ -41,25 +41,19 @@ def slug(name: str) -> str:
     return s or "cam"
 
 
-def _redact(url: str) -> str:
-    """Strip any `user:pass@` userinfo from a URL so it's safe to log.
+_USERINFO = re.compile(r"(?<=://)[^\s'\"]*@")
+_SECRET_PARAM = re.compile(
+    r"(?i)([?&](?:user(?:name)?|usr|pass(?:word|wd)?|pwd|token|auth|key)=)[^&\s'\"]*"
+)
 
-    `rtsp://user:pass@host/path` → `rtsp://***@host/path`. Anything that doesn't
-    parse as a URL with an authority is returned unchanged (it carries no creds).
+
+def redact(text: str) -> str:
+    """Hide camera credentials in a URL, or in a message that quotes one.
+
+    Deliberately greedy up to the last "@", so a password holding an unencoded
+    "/" or "@" cannot leak part of itself.
     """
-    try:
-        parsed = urlparse(url)
-    except Exception:
-        return "<redacted>"
-    if not parsed.hostname or "@" not in parsed.netloc:
-        return url
-    host = parsed.hostname
-    if ":" in host:  # IPv6 literal
-        host = f"[{host}]"
-    netloc = f"***@{host}"
-    if parsed.port:
-        netloc += f":{parsed.port}"
-    return urlunparse(parsed._replace(netloc=netloc))
+    return _SECRET_PARAM.sub(r"\1***", _USERINFO.sub("***@", text))
 
 
 def available() -> bool:
@@ -95,7 +89,7 @@ def register(name: str, src: str) -> Optional[str]:
         # stream key, the error type, and a redacted src only.
         print(
             f"  ! go2rtc register({stream!r}) failed: {type(e).__name__} "
-            f"(src={_redact(src)})",
+            f"(src={redact(src)})",
             file=sys.stderr,
         )
         return None

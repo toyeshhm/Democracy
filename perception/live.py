@@ -18,6 +18,7 @@ from datetime import datetime, timezone
 from types import SimpleNamespace
 
 from . import pipeline
+from .gateway import redact
 
 
 @dataclass
@@ -36,12 +37,12 @@ class _Worker:
         return {
             "camera_id": self.camera_id,
             "zone": self.zone,
-            "source": self.source,
+            "source": redact(self.source),
             "fps": self.fps,
             "mode": "discover" if not self.events.strip() else "targeted",
             "running": self.thread.is_alive() and not self.stop.is_set(),
             "started_at": self.started_at,
-            "error": self.error,
+            "error": redact(self.error) if self.error else None,
         }
 
 

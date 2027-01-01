@@ -34,6 +34,7 @@ import cv2
 from . import emit as emit_mod
 from . import fusion as fusion_mod
 from .detector_factory import DetectorProvider
+from .gateway import redact
 from .tracking import motion_candidates
 from . import vlm as vlm_mod
 from .sampler import Frame, _is_file, _parse_screen, _parse_window, open_source, resolve_source
@@ -116,8 +117,8 @@ class CameraState:
             return {
                 "id": self.id,
                 "name": self.name,
-                "source": self.source,
-                "origin": self.origin,
+                "source": redact(self.source),
+                "origin": redact(self.origin) if self.origin else None,
                 "gateway_stream": self.gateway_stream,
                 "zone": self.zone,
                 "fps": self.fps,
@@ -127,7 +128,7 @@ class CameraState:
                 "last_frame_at": last.isoformat().replace("+00:00", "Z") if last else None,
                 "frames_sampled": self.frames_sampled,
                 "events_emitted": self.events_emitted,
-                "error": self.error,
+                "error": redact(self.error) if self.error else None,
             }
 
 

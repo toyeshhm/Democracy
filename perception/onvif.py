@@ -14,8 +14,11 @@ resolve functions can actually run, and each function raises a clear
 from __future__ import annotations
 
 import ipaddress
+import secrets
 import socket
 import sys
+import threading
+import time
 from contextlib import contextmanager
 from urllib.parse import urlparse, urlunparse
 
@@ -273,3 +276,27 @@ def quote_cred(value: str) -> str:
     from urllib.parse import quote
 
     return quote(value, safe="")
+
+
+# A resolved stream URL carries the camera's password, so the browser gets a
+# handle to it instead and hands that back to POST /cameras.
+HANDLE_PREFIX = "onvif-handle:"
+_HANDLE_TTL_SECONDS = 300.0
+_streams: dict[str, tuple[float, str]] = {}
+_streams_lock = threading.Lock()
+
+
+def remember_stream(url: str, ttl: float = _HANDLE_TTL_SECONDS) -> str:
+    handle = HANDLE_PREFIX + secrets.token_urlsafe(18)
+    now = time.monotonic()
+    with _streams_lock:
+        for old in [key for key, (expires, _) in _streams.items() if expires < now]:
+            del _streams[old]
+        _streams[handle] = (now + ttl, url)
+    return handle
+
+
+def stream_for(handle: str) -> str | None:
+    with _streams_lock:
+        expires, url = _streams.get(handle, (0.0, ""))
+    return url if url and expires >= time.monotonic() else None
