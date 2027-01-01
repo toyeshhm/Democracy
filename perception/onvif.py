@@ -79,17 +79,31 @@ def _bounded_socket():
         socket.setdefaulttimeout(prev)
 
 
+if _ZeepTransport is not None:
+
+    class _CameraTransport(_ZeepTransport):
+        """Checks every address: a camera's own replies choose where later calls go."""
+
+        def __init__(self) -> None:
+            super().__init__(timeout=_ONVIF_TIMEOUT, operation_timeout=_ONVIF_TIMEOUT)
+            self.session.max_redirects = 0  # a redirect would skip the check
+
+        def post(self, address, message, headers):
+            if not _is_safe_camera_host(urlparse(address).hostname or ""):
+                raise RuntimeError("camera sent an address that is not permitted")
+            return super().post(address, message, headers)
+
+
 def _make_camera(host: str, port: int, username: str, password: str):
     """Build an ONVIFCamera with a zeep Transport that carries a real operation
     timeout, falling back to the plain constructor if this onvif-zeep version
     doesn't accept a ``transport=`` kwarg (the socket-level bound still applies).
     """
     if _ZeepTransport is not None:
-        transport = _ZeepTransport(
-            timeout=_ONVIF_TIMEOUT, operation_timeout=_ONVIF_TIMEOUT
-        )
         try:
-            return ONVIFCamera(host, port, username, password, transport=transport)
+            return ONVIFCamera(
+                host, port, username, password, transport=_CameraTransport()
+            )
         except TypeError:  # installed version lacks a transport= kwarg
             pass
     return ONVIFCamera(host, port, username, password)
@@ -107,6 +121,16 @@ def _xaddr_host_port(xaddr: str) -> tuple[str, int]:
 _METADATA_ADDRESSES = frozenset(
     {ipaddress.ip_address("fd00:ec2::254"), ipaddress.ip_address("100.100.100.200")}
 )
+_NAT64 = ipaddress.ip_network("64:ff9b::/96")
+
+
+def _with_embedded(ip):
+    """`ip`, plus any IPv4 address that an IPv6 one tunnels or translates to."""
+    if ip.version == 4:
+        return [ip]
+    nat64 = ipaddress.ip_address(int(ip) & 0xFFFFFFFF) if ip in _NAT64 else None
+    inner = [ip.ipv4_mapped, ip.sixtofour, *(ip.teredo or ()), nat64]
+    return [ip, *(found for found in inner if found)]
 
 
 def _is_safe_camera_host(host: str) -> bool:
@@ -126,17 +150,16 @@ def _is_safe_camera_host(host: str) -> bool:
     except socket.gaierror:
         return False
     for family, _type, _proto, _canon, sockaddr in infos:
-        ip = ipaddress.ip_address(sockaddr[0])
-        mapped = ip.ipv4_mapped if isinstance(ip, ipaddress.IPv6Address) else None
-        if (
-            (mapped or ip) in _METADATA_ADDRESSES
-            or ip.is_loopback
-            or ip.is_link_local
-            or ip.is_unspecified
-            or ip.is_multicast
-            or ip.is_reserved
-        ):
-            return False
+        for ip in _with_embedded(ipaddress.ip_address(sockaddr[0])):
+            if (
+                ip in _METADATA_ADDRESSES
+                or ip.is_loopback
+                or ip.is_link_local
+                or ip.is_unspecified
+                or ip.is_multicast
+                or ip.is_reserved
+            ):
+                return False
     return True
 
 

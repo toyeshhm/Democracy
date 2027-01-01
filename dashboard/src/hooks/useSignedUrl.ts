@@ -23,6 +23,7 @@ export function useSignedUrl(url: string | undefined, attempt = 0): string | und
     return () => {
       cancelled = true
       clearTimeout(retry)
+      setSigned(undefined) // it expires, so never show it again after a pause
     }
   }, [url, attempt])
   return signed && signed.from === url ? signed.to : undefined

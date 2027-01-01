@@ -99,7 +99,7 @@ const COMPOSIO_ACTIONS = ['slack_message', 'drive_upload', 'sheets_append']
 
 const TEMPLATE_VARS =
   '{{event.event_type}} {{event.location}} {{event.confidence}} ' +
-  '{{event.timestamp}} {{event.snapshot_url}} {{event.payload.count}} {{event.payload.detail}}'
+  '{{event.timestamp}} {{event.payload.count}} {{event.payload.detail}}'
 
 let stepSeq = 0
 const newStepId = () => `s_${Date.now().toString(36)}${(stepSeq++).toString(36)}`
@@ -1194,7 +1194,7 @@ function StepConfig({
               <Input
                 value={cfg.file ?? ''}
                 onChange={(e) => onConfig('file', e.target.value)}
-                placeholder="{{event.snapshot_url}}"
+                placeholder="https://example.com/report.pdf"
               />
             </Field>
             <Field label="Folder">

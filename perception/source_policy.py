@@ -20,9 +20,9 @@ def source_error(source: str) -> str | None:
     if _DEVICE.fullmatch(source):
         return None
     if source.lower().startswith(_NETWORK_PREFIXES):
-        # Parsers disagree about backslashes and spaces, so neither gets in.
-        if re.search(r"[\s\\]", source):
-            return "camera URL contains a space or backslash"
+        # Parsers disagree about these, and go2rtc reads options after a "#".
+        if re.search(r"[\s\\#\x00-\x1f\x7f]", source):
+            return "camera URL contains a space, backslash, # or control character"
         try:
             host = urlsplit(source).hostname or ""
             safe = onvif._is_safe_camera_host(host)

@@ -221,7 +221,11 @@ class VLMDetector:
             timeout=self.cfg.request_timeout,
         )
         resp.raise_for_status()
-        text = resp.json()["choices"][0]["message"]["content"]
+        choice = resp.json()["choices"][0]
+        if choice.get("finish_reason") == "length":
+            # Half an answer parses as "nothing found", which would hide a real problem.
+            raise RuntimeError("the model ran out of tokens; raise VLM_MAX_TOKENS")
+        text = choice["message"]["content"]
         if isinstance(text, list):  # some servers return content parts
             text = "".join(part.get("text", "") for part in text)
         return text

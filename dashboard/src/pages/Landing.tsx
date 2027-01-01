@@ -54,15 +54,20 @@ export function Landing({ onOpen }: { onOpen: () => void }) {
               <a href="#run">Run it yourself</a>
             </div>
           </div>
-          <ol className="film-says">
+          <p className="sr-only">
+            The film shows one example. A jar falls in aisle 4 and nobody is near it. Camera 2, told to watch for
+            spills, reports one. The steps you picked run: a Slack message to the floor team, then a row in the
+            incident sheet. Each step lands in the run log, whether it worked or not.
+          </p>
+          <ol className="film-says" aria-hidden="true">
             <li data-from="62" data-to="87"><h2>A jar goes over.</h2><p>Aisle 4. Nobody is near it.</p></li>
-            <li data-from="88" data-to="105"><h2>Camera 2 sees it.</h2><p>Democracy reads the picture, names what happened and marks where.</p></li>
+            <li data-from="88" data-to="105"><h2>Camera 2 sees it.</h2><p>You told it to watch for spills. This one scores 0.95.</p></li>
             <li data-from="106" data-to="121"><h2>Your steps run.</h2><p>A Slack message to the floor team, then a row in the incident sheet. You picked both.</p></li>
             <li data-from="122" data-to="140"><h2>Someone is on it.</h2><p>Each step lands in the run log, whether it worked or not.</p></li>
           </ol>
           <figure className="feed" data-from="82" data-to="139">
             <canvas width="720" height="480" aria-hidden="true" />
-            <svg viewBox="0 0 720 480" aria-hidden="true"><path pathLength="1" d="M262 224H536V384H262Z" /></svg>
+            <svg viewBox="0 0 720 480" aria-hidden="true"><path pathLength="1" d="M3 3H717V477H3Z" /></svg>
             <b>spill 0.95</b>
             <figcaption><span>CAM 2</span><span>example run</span></figcaption>
           </figure>
@@ -80,12 +85,13 @@ export function Landing({ onOpen }: { onOpen: () => void }) {
 
       <main>
         <section className="sees" id="sees">
-          <h2>It isn&rsquo;t working from a list.</h2>
+          <h2>Tell it what to watch for.</h2>
           <p>
-            A vision model looks at frames from your camera and names the problem in its own words. An object detector
-            running beside it checks that the things it mentions are really there.
+            Name any problem in your own words and a vision model checks frames from that camera for it. Name nothing
+            and the model says what it sees, but you only hear about what an object detector also finds in the
+            picture.
           </p>
-          <ul className="shelf" aria-label="Examples of what it can name">
+          <ul className="shelf" aria-label="Examples of what you can name">
             {SEEN.map(({ name, where }) => (
               <li key={name}><b>{name}</b><span>{where}</span></li>
             ))}
@@ -140,13 +146,15 @@ export function Landing({ onOpen }: { onOpen: () => void }) {
         <section className="run" id="run">
           <h2>Run it on your machine.</h2>
           <div>
-            <p>You need Docker and an NVIDIA API key. Add a Composio key for Slack, Sheets and Drive.</p>
+            <p>You need Docker and an NVIDIA API key. Add a Composio key to automation/.env for Slack, Sheets and Drive.</p>
             <pre><code>{`git clone ${SOURCE}.git
 cd Democracy
 cp .env.example .env                         # set API_TOKEN
 cp perception/.env.example perception/.env   # set NVIDIA_API_KEY
+cp automation/.env.example automation/.env   # same key, for drafting workflows
 make up`}</code></pre>
-            <p>Then open localhost:5173, sign in with your token and add a camera. RTSP, ONVIF and webcams work.</p>
+            <p>Then open localhost:5173, sign in with your token and add a camera by its RTSP address. To use a
+              webcam or scan for ONVIF cameras, run the perception service outside Docker.</p>
             <div className="film-act">
               <a className="btn" href={SOURCE}>Get the source</a>
               <a href="/demo">Watch a recorded run</a>

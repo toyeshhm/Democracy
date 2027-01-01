@@ -164,6 +164,7 @@ class CameraWorker:
         self._latest_jpeg: bytes | None = None
         self._last_processed_ts: datetime | None = None
         self._previous_analysis_image = None
+        self._model_failed = False
         self._last_event_emit: dict[str, float] = {}
 
         self._reader = threading.Thread(
@@ -349,6 +350,12 @@ class CameraWorker:
             self._last_event_emit[event_type] = now
             self.state.inc(events_emitted=1)
 
+    def _set_model_error(self, message: str | None) -> None:
+        """Show a failed model call, and clear it once a later one works."""
+        if message or self._model_failed:
+            self.state.set(error=message)
+        self._model_failed = message is not None
+
     def _process(self, detector, emitter, frame: Frame) -> None:
         motion_score = fusion_mod.frame_motion_score(self._previous_analysis_image, frame.image)
         if motion_candidates(self._previous_analysis_image, frame.image):
@@ -362,8 +369,9 @@ class CameraWorker:
             try:
                 findings = detector.discover(frame.image)
             except Exception as exc:  # never let one bad call kill the loop
-                self.state.set(error=f"discover failed: {exc}")
+                self._set_model_error(f"discover failed: {exc}")
                 return
+            self._set_model_error(None)
             if self._stop.is_set():
                 return  # camera deleted mid-call — no post-stop side effects
             fusion_mod.ground_verdicts(self._grounder, frame.image, findings)
@@ -378,17 +386,20 @@ class CameraWorker:
                 self._emit(emitter, verdict.event_type, verdict, frame, self.discover_tag)
             return
 
+        failure = None
         for event_type in self.events:
             if is_never_supported(event_type):
                 continue
             try:
                 verdict = detector.detect(frame.image, event_type)
-            except Exception:
+            except Exception as exc:
+                failure = f"{event_type} check failed: {exc}"
                 continue
             if self._stop.is_set():
                 return  # camera deleted mid-call — no post-stop side effects
             if verdict.detected and verdict.confidence >= MIN_CONFIDENCE:
                 self._emit(emitter, event_type, verdict, frame, self.model_tag)
+        self._set_model_error(failure)
 
     def _run_inference(self) -> None:
         detector = vlm_mod.build_detector(self.cfg, mock=self.use_mock)

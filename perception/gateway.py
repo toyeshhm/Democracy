@@ -41,7 +41,7 @@ def slug(name: str) -> str:
     return s or "cam"
 
 
-_USERINFO = re.compile(r"(?<=://)[^\s'\"]*@")
+_USERINFO = re.compile(r"(?<=://)\S*@")
 _SECRET_PARAM = re.compile(
     r"(?i)([?&](?:user(?:name)?|usr|pass(?:word|wd)?|pwd|pw|loginpas|loginuse|token|auth|key)=)[^&\s'\"]*"
 )

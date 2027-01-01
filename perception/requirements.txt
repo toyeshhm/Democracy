@@ -18,7 +18,7 @@ python-multipart==0.0.32          # FastAPI file uploads (UploadFile)
 # Use exactly one cv2 distribution. Ultralytics, RF-DETR/Trackers, and SAHI
 # depend on opencv-python; installing headless beside it overwrites the same
 # module namespace and produces nondeterministic imports.
-opencv-python==5.0.0.93
+opencv-python==5.1.0.95          # 5.0 ships an FFmpeg that follows camera redirects
 numpy==2.5.1
 pillow==12.3.0
 mss==10.2.0                       # screen-region capture (--source screen[:X,Y,W,H])
@@ -32,5 +32,5 @@ python-dotenv==1.2.2
 jsonschema==4.26.0
 
 # optional: ONVIF discovery (perception/onvif.py) — camera auto-discovery + RTSP resolution
-wsdiscovery>=2.0
-onvif-zeep>=0.2.12
+wsdiscovery==2.1.2
+onvif-zeep==0.2.12

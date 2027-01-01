@@ -95,6 +95,37 @@ async def _offload(func, *args):
     """Run blocking model/capture work without stalling HTTP streaming."""
     return await asyncio.to_thread(func, *args)
 
+
+_MAX_IMAGE_BYTES = 20 * 1024 * 1024
+_MAX_VIDEO_BYTES = 200 * 1024 * 1024
+
+
+async def _read_upload(file: UploadFile, limit: int) -> bytes:
+    raw = await file.read(limit + 1)
+    if len(raw) > limit:
+        raise HTTPException(413, detail=f"the file is over {limit // 1024 // 1024} MB")
+    return raw
+
+
+def _is_video(raw: bytes) -> bool:
+    """True for a real video container. FFmpeg also opens playlists, which name
+    other files and URLs to read, so an upload must not reach it as one."""
+    if raw[4:8] in (b"ftyp", b"moov", b"wide"):
+        return raw[:1] == b"\0"  # the box size; text formats cannot hold a NUL
+    if raw[:4] == b"RIFF":
+        return raw[8:12] == b"AVI "
+    if raw[:4] != b"\x1a\x45\xdf\xa3" or len(raw) < 5:
+        return False
+    # Matroska and WebM: the header must be whole and name its type, or FFmpeg
+    # goes on to guess at other formats.
+    width = 9 - raw[4].bit_length()
+    size = int.from_bytes(raw[4 : 4 + width], "big") & ((1 << 7 * width) - 1)
+    header = raw[4 + width : 4 + width + size]
+    return size <= 1024 and len(header) == size and (
+        b"matroska" in header or b"webm" in header
+    )
+
+
 _detectors: dict[bool, object] = {}
 _detector_provider = DetectorProvider(_cfg)
 _grounder = _detector_provider.object_detector
@@ -388,6 +419,7 @@ async def track_frame(
     client_detections = client_detections if isinstance(client_detections, str) else ""
     if not zone:
         return JSONResponse(status_code=422, content={"error": "zone is required"})
+    raw = await _read_upload(file, _MAX_IMAGE_BYTES)
     if include_objects and not await _offload(_object_detector_ready):
         return JSONResponse(
             status_code=503,
@@ -396,7 +428,6 @@ async def track_frame(
                 "detail": getattr(_grounder, "load_error", None),
             },
         )
-    raw = await file.read()
     frame_img = cv2.imdecode(np.frombuffer(raw, np.uint8), cv2.IMREAD_COLOR)
     if frame_img is None:
         return JSONResponse(status_code=400, content={"error": "could not decode image"})
@@ -530,6 +561,7 @@ async def detect(
     update_tracking = update_tracking if isinstance(update_tracking, bool) else True
     if not zone:
         return JSONResponse(status_code=422, content={"error": "zone is required"})
+    raw = await _read_upload(file, _MAX_IMAGE_BYTES)
     if not await _offload(_object_detector_ready):
         return JSONResponse(
             status_code=503,
@@ -538,7 +570,6 @@ async def detect(
                 "detail": getattr(_grounder, "load_error", None),
             },
         )
-    raw = await file.read()
     frame_img = cv2.imdecode(np.frombuffer(raw, np.uint8), cv2.IMREAD_COLOR)
     if frame_img is None:
         return JSONResponse(status_code=400, content={"error": "could not decode image"})
@@ -708,6 +739,12 @@ async def detect_video(
     zone = zone.strip()
     if not zone:
         return JSONResponse(status_code=422, content={"error": "zone is required"})
+    raw = await _read_upload(file, _MAX_VIDEO_BYTES)
+    if not _is_video(raw):
+        return JSONResponse(
+            status_code=400,
+            content={"error": "upload an MP4, MOV, WebM, MKV or AVI video"},
+        )
     if not await _offload(_object_detector_ready):
         return JSONResponse(
             status_code=503,
@@ -723,9 +760,7 @@ async def detect_video(
     requested = [e for e in requested if not is_never_supported(e)]
 
     # OpenCV needs a real file path, so buffer the upload to a temp file.
-    raw = await file.read()
-    suffix = os.path.splitext(file.filename or "")[1] or ".mp4"
-    tmp = tempfile.NamedTemporaryFile(delete=False, suffix=suffix)
+    tmp = tempfile.NamedTemporaryFile(delete=False, suffix=".mp4")
     try:
         tmp.write(raw)
         tmp.close()
@@ -932,6 +967,8 @@ def create_camera(body: CameraCreate):
     stream while the original request source is preserved as ``origin`` for
     display. Local devices (webcam / index / file) always stay direct.
     """
+    if body.events and all(is_never_supported(event) for event in body.events):
+        raise HTTPException(422, detail="falls cannot be detected; pick another event")
     source = body.source
     if source.startswith(onvif_mod.HANDLE_PREFIX):
         source = onvif_mod.stream_for(source) or ""

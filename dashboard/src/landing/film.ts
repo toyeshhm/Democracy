@@ -2,6 +2,8 @@
 // 30-149 follow the scroll bar. Frame numbers match the Blender script.
 const FIRST = 30
 const LAST = 149
+// With reduced motion the camera does not fly: one still for each thing said.
+const STILLS = [FIRST, 75, 97, 114, 131, LAST]
 const FEED_FIRST = 74
 const FEED_LAST = 148
 
@@ -85,7 +87,9 @@ export function playFilm(film: HTMLElement): () => void {
     queued = 0
     const dt = Math.min(0.05, (time - last) / 1000 || 0.016)
     last = time
-    const goal = held ?? FIRST + progress() * (LAST - FIRST)
+    const scrolled = FIRST + progress() * (LAST - FIRST)
+    const still = STILLS.reduce((a, b) => (Math.abs(b - scrolled) < Math.abs(a - scrolled) ? b : a))
+    const goal = held ?? (calm ? still : scrolled)
     if (intro && progress() > 0.01) intro = false
     if (held !== null || calm) now = goal
     else if (intro) {
@@ -153,7 +157,12 @@ export function playFilm(film: HTMLElement): () => void {
     }
     ready = true
     queue()
-    marks = (await (await fetch(`/film/${set}.json`)).json()) as Marks[]
+    try {
+      marks = (await (await fetch(`/film/${set}.json`)).json()) as Marks[]
+    } catch (error) {
+      // Only the pins need this file, so the film goes on without them.
+      console.error('The film pins did not load', error)
+    }
     queue()
     // Coarse to fine, so an early scroll always has a close frame to show.
     for (const step of [8, 4, 2, 1]) {

@@ -32,7 +32,7 @@
 .feed canvas{width:100%;display:block;filter:grayscale(.85) contrast(1.15) brightness(.92)}
 .feed svg{position:absolute;inset:0;width:100%;aspect-ratio:3/2}
 .feed path{fill:none;stroke:var(--hot);stroke-width:5;stroke-dasharray:1;stroke-dashoffset:1;transition:stroke-dashoffset .6s .1s}
-.feed b{position:absolute;left:36.3%;top:calc((100% - 32px)*.4667 - 28px);background:var(--hot);color:#1a0d06;font:14px/24px 'Space Mono',monospace;padding:0 8px;opacity:0;transition:opacity .2s .5s}
+.feed b{position:absolute;left:0;top:0;background:var(--hot);color:#1a0d06;font:14px/24px 'Space Mono',monospace;padding:0 8px;opacity:0;transition:opacity .2s .5s}
 .feed.seen path{stroke-dashoffset:0}
 .feed.seen b{opacity:1}
 .feed figcaption{display:flex;justify-content:space-between;font:13px/32px 'Space Mono',monospace;padding:0 12px;color:#cfd6d1}
@@ -110,5 +110,5 @@ to{translate:0 0;rotate:-2.4deg;mask-size:100% 100%}}
 .film-nav nav>:first-child{display:none}
 .film-nav .film-name{font-size:21px}
 }
-@media(prefers-reduced-motion:reduce){.landing *{transition-duration:.01s!important}}
+@media(prefers-reduced-motion:reduce){.landing *{transition-duration:.01s!important}.receipt{animation:none!important}}
 @media (max-width:760px) and (max-height:720px){.film-nav{padding-bottom:20px}.film-hero,.film-end{top:72px;gap:14px}.film-hero h1,.film-end h2{font-size:42px}.film-hero p{font-size:16px}.film-act{column-gap:14px}.landing .btn{padding:13px 14px}}
